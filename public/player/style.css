@@ -371,17 +371,18 @@ input:focus-visible,
 }
 
 .ctrl-btn {
+    position: relative;
     border: none;
     border-radius: 16px;
     color: white;
     cursor: pointer;
-    box-shadow: 0 5px 0 rgba(0,0,0,0.25);
-    transition: transform 0.08s, box-shadow 0.08s;
+    box-shadow: 0 5px 0 rgba(0,0,0,0.28);
+    transition: transform 0.08s, box-shadow 0.08s, filter 0.12s;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    padding: 0.6rem 0.4rem;
+    padding: 0.6rem 0.5rem;
     user-select: none;
     -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
@@ -390,15 +391,51 @@ input:focus-visible,
     min-width: 0;
 }
 
-.ctrl-shape {
-    font-size: clamp(2.2rem, 7.5vw, 3.6rem);
+.ctrl-btn:hover {
+    filter: brightness(1.06);
+}
+
+.ctrl-hotkey {
+    display: none;
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 900;
     line-height: 1;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+    pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ctrl-hotkey {
+        display: inline-flex;
+    }
+}
+
+.ctrl-shape {
+    font-size: clamp(2.5rem, 8vw, 4rem);
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.18));
 }
 
 .ctrl-text {
     font-size: clamp(0.85rem, 3vw, 1.1rem);
     font-weight: 800;
-    margin-top: 0.4rem;
+    margin-top: 0.45rem;
     text-align: center;
     max-width: 95%;
     word-break: break-word;
@@ -408,15 +445,16 @@ input:focus-visible,
     overflow: hidden;
 }
 
-.ctrl-btn:active {
+.ctrl-btn:active,
+.ctrl-btn.key-pressed {
     transform: translateY(5px);
     box-shadow: none;
 }
 
-.color-red { background-color: #d61f49; }
-.color-blue { background-color: #0b7fab; }
-.color-yellow { background-color: #f2ce46; color: #1e053a; }
-.color-green { background-color: #26890c; }
+.opt-tangerine { background-color: #c9400e; }
+.opt-jade { background-color: #0c7a64; }
+.opt-berry { background-color: #b81866; }
+.opt-indigo { background-color: #3446c2; }
 
 /* === 4. END-GAME CELEBRATION & REPORT CARD === */
 .gameover-screen {

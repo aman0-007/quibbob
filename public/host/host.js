@@ -323,7 +323,17 @@ socket.on('connect_error', () => {
     statusText.style.color = '#ff9bb0';
 });
 
+function setHostWakeLock(active) {
+    if (!window.wakeLockManager) return;
+    if (active) {
+        window.wakeLockManager.enable();
+    } else {
+        window.wakeLockManager.disable();
+    }
+}
+
 socket.on('sessionReplaced', (data) => {
+    setHostWakeLock(false);
     clearSavedHostSession();
     showHostToast((data && data.message) || 'Host session opened in another tab.', 'info', 6000);
 });
@@ -338,6 +348,7 @@ socket.on('gameCreated', (data) => {
     currentPin = data.pin;
     currentHostToken = data.hostToken;
     sessionStorage.setItem(HOST_SESSION_KEY, JSON.stringify({ pin: data.pin, hostToken: data.hostToken }));
+    setHostWakeLock(true);
 
     document.getElementById('game-pin').innerText = data.pin;
     const urlSpan = document.getElementById('join-url-text');
@@ -375,6 +386,7 @@ socket.on('hostStateRestored', (data) => {
     allPlayers = data.players || [];
     currentSettings = data.settings || currentSettings;
     syncSettingsUI(currentSettings);
+    setHostWakeLock(data.state !== 'gameOver');
 
     if (data.currentQuiz) {
         applyQuizUI(data.currentQuiz);
@@ -1283,17 +1295,47 @@ function closeFinalLeaderboardModal() {
     closeModal(finalLeaderboardModal);
 }
 
-// Escape key and backdrop closing for all modals
+// Keyboard shortcuts: Escape closes modals, M toggles mute, Space/Enter advances when Next is visible
 document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (!confirmModal.classList.contains('hidden')) {
-        resolveConfirmDialog(false);
-    } else if (!quizBuilderModal.classList.contains('hidden')) {
-        closeQuizBuilderModal();
-    } else if (!qrModal.classList.contains('hidden')) {
-        closeModal(qrModal);
-    } else if (!finalLeaderboardModal.classList.contains('hidden')) {
-        closeFinalLeaderboardModal();
+    if (e.key === 'Escape') {
+        if (!confirmModal.classList.contains('hidden')) {
+            resolveConfirmDialog(false);
+        } else if (!quizBuilderModal.classList.contains('hidden')) {
+            closeQuizBuilderModal();
+        } else if (!qrModal.classList.contains('hidden')) {
+            closeModal(qrModal);
+        } else if (!finalLeaderboardModal.classList.contains('hidden')) {
+            closeFinalLeaderboardModal();
+        }
+        return;
+    }
+
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const modalOpen = !confirmModal.classList.contains('hidden')
+        || !quizBuilderModal.classList.contains('hidden')
+        || !qrModal.classList.contains('hidden')
+        || !finalLeaderboardModal.classList.contains('hidden');
+    if (modalOpen) return;
+
+    const target = e.target;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+    }
+
+    if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        soundToggleBtn.click();
+        return;
+    }
+
+    if ((e.key === ' ' || e.key === 'Enter') && !(target && target.closest('button, a, [role="button"]'))) {
+        const canAdvanceGame = !gameSection.classList.contains('hidden') && !nextBtn.classList.contains('hidden');
+        const canAdvanceBoard = !scoreboardSection.classList.contains('hidden');
+        if (canAdvanceGame || canAdvanceBoard) {
+            e.preventDefault();
+            triggerHostNext();
+        }
     }
 });
 
@@ -1328,12 +1370,14 @@ if (closeFinalLeaderboardBtn2) {
 
 socket.on('showGameOver', (finalRanking) => {
     actionLocked = false;
+    setHostWakeLock(false);
     showScreen('podium');
     renderPodiumUI(finalRanking);
 });
 
 if (newGameBtn) {
     newGameBtn.addEventListener('click', () => {
+        setHostWakeLock(false);
         clearSavedHostSession();
         window.location.reload();
     });

@@ -208,7 +208,17 @@ socket.on('connect_error', () => {
     statusText.style.color = '#d61f49';
 });
 
+function setPlayerWakeLock(active) {
+    if (!window.wakeLockManager) return;
+    if (active) {
+        window.wakeLockManager.enable();
+    } else {
+        window.wakeLockManager.disable();
+    }
+}
+
 socket.on('sessionReplaced', (data) => {
+    setPlayerWakeLock(false);
     clearSavedPlayerSession();
     currentPin = '';
     currentToken = null;
@@ -260,6 +270,7 @@ socket.on('joinSuccess', (data) => {
         color: selectedColor
     }));
 
+    setPlayerWakeLock(true);
     renderPlayerAvatars(selectedAvatar, selectedColor);
     showPlayerScreen('waiting');
     waitingSection.style.backgroundColor = '#26890c';
@@ -281,6 +292,7 @@ socket.on('joinError', (data) => {
 
 // Player Kicked by Host
 socket.on('playerKicked', (data) => {
+    setPlayerWakeLock(false);
     clearSavedPlayerSession();
     currentPin = '';
     currentToken = null;
@@ -304,6 +316,7 @@ socket.on('playerStateRestored', (data) => {
     currentPin = data.pin;
     currentToken = data.token;
     hasAnsweredCurrent = data.hasAnswered;
+    setPlayerWakeLock(data.gameState !== 'gameOver');
 
     if (data.player && data.player.avatar) {
         selectedAvatar = data.player.avatar;
@@ -377,6 +390,7 @@ socket.on('playerStateRestored', (data) => {
 
 // Reconnection Error
 socket.on('playerReconnectError', () => {
+    setPlayerWakeLock(false);
     if (reconnectBadgeTimer) clearTimeout(reconnectBadgeTimer);
     playerReconnectBadge.classList.add('hidden');
     clearSavedPlayerSession();
@@ -414,6 +428,7 @@ avatarOptions.forEach(option => {
 // Show Controller on new question
 socket.on('showController', (data) => {
     hasAnsweredCurrent = false;
+    setPlayerWakeLock(true);
 
     if (data && data.questionIndex !== undefined) {
         playerQuestionBadge.classList.remove('hidden');
@@ -445,21 +460,57 @@ socket.on('showController', (data) => {
     }
 });
 
-// Handle Answer submission
+// Handle Answer submission (click & desktop hotkeys)
+function submitPlayerAnswer(index) {
+    if (hasAnsweredCurrent || Number.isNaN(index) || index < 0 || index > 3) return;
+    hasAnsweredCurrent = true;
+
+    const btn = ctrlButtons[index];
+    if (btn) {
+        btn.classList.add('key-pressed');
+        setTimeout(() => btn.classList.remove('key-pressed'), 120);
+    }
+
+    if (window.soundEngine) {
+        window.soundEngine.playAnswerClick();
+        window.soundEngine.triggerHaptic('tap');
+    }
+
+    socket.emit('submitAnswer', { pin: currentPin, answerIndex: index });
+}
+
 ctrlButtons.forEach(btn => {
     btn.addEventListener('click', (e) => {
-        if (hasAnsweredCurrent) return;
-        hasAnsweredCurrent = true;
-
         const index = parseInt(e.currentTarget.getAttribute('data-index'), 10);
-
-        if (window.soundEngine) {
-            window.soundEngine.playAnswerClick();
-            window.soundEngine.triggerHaptic('tap');
-        }
-
-        socket.emit('submitAnswer', { pin: currentPin, answerIndex: index });
+        submitPlayerAnswer(index);
     });
+});
+
+// Desktop keyboard hotkeys (1-4 to answer, M to toggle sound)
+document.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+    }
+
+    if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        playerSoundBtn.click();
+        return;
+    }
+
+    if (controllerSection.classList.contains('hidden') || hasAnsweredCurrent) return;
+
+    const keyMap = {
+        '1': 0, '2': 1, '3': 2, '4': 3,
+        'Numpad1': 0, 'Numpad2': 1, 'Numpad3': 2, 'Numpad4': 3
+    };
+    const index = keyMap[e.key] ?? keyMap[e.code];
+    if (index !== undefined) {
+        e.preventDefault();
+        submitPlayerAnswer(index);
+    }
 });
 
 socket.on('answerReceived', () => {
@@ -526,6 +577,7 @@ socket.on('showWaitingScreen', (data) => {
 
 // Game Over Celebration & Report Card for Player
 function renderGameOverReport(report) {
+    setPlayerWakeLock(false);
     renderPlayerAvatars(selectedAvatar, selectedColor);
     showPlayerScreen('gameover');
 
@@ -604,12 +656,14 @@ function renderGameOverReport(report) {
 socket.on('showGameOverPlayer', renderGameOverReport);
 
 leaveGameBtn.addEventListener('click', () => {
+    setPlayerWakeLock(false);
     clearSavedPlayerSession();
     window.location.reload();
 });
 
 if (playAgainBtn) {
     playAgainBtn.addEventListener('click', () => {
+        setPlayerWakeLock(false);
         clearSavedPlayerSession();
         window.location.reload();
     });

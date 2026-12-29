@@ -557,20 +557,24 @@
     <!-- 3. Game Controller Screen -->
     <div id="controller-section" class="controller-screen hidden">
         <div class="controller-grid">
-            <button class="ctrl-btn color-red" data-index="0">
-                <span class="ctrl-shape">▲</span>
+            <button class="ctrl-btn opt-tangerine" data-index="0" type="button" aria-label="Choice 1, Bolt (Key 1)">
+                <kbd class="ctrl-hotkey" aria-hidden="true">1</kbd>
+                <span class="ctrl-shape" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg></span>
                 <span class="ctrl-text" id="ctrl-text-0"></span>
             </button>
-            <button class="ctrl-btn color-blue" data-index="1">
-                <span class="ctrl-shape">♦</span>
+            <button class="ctrl-btn opt-jade" data-index="1" type="button" aria-label="Choice 2, Hexagon (Key 2)">
+                <kbd class="ctrl-hotkey" aria-hidden="true">2</kbd>
+                <span class="ctrl-shape" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><polygon points="12 2.5 20.5 7.25 20.5 16.75 12 21.5 3.5 16.75 3.5 7.25"/></svg></span>
                 <span class="ctrl-text" id="ctrl-text-1"></span>
             </button>
-            <button class="ctrl-btn color-yellow" data-index="2">
-                <span class="ctrl-shape">⬤</span>
+            <button class="ctrl-btn opt-berry" data-index="2" type="button" aria-label="Choice 3, Spark (Key 3)">
+                <kbd class="ctrl-hotkey" aria-hidden="true">3</kbd>
+                <span class="ctrl-shape" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><path d="M12 2L14.9 9.1L22 12L14.9 14.9L12 22L9.1 14.9L2 12L9.1 9.1L12 2Z"/></svg></span>
                 <span class="ctrl-text" id="ctrl-text-2"></span>
             </button>
-            <button class="ctrl-btn color-green" data-index="3">
-                <span class="ctrl-shape">■</span>
+            <button class="ctrl-btn opt-indigo" data-index="3" type="button" aria-label="Choice 4, Plus (Key 4)">
+                <kbd class="ctrl-hotkey" aria-hidden="true">4</kbd>
+                <span class="ctrl-shape" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor"><path d="M9.5 3h5a1 1 0 0 1 1 1v4.5H20a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-4.5V20a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-4.5H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1h4.5V4a1 1 0 0 1 1-1z"/></svg></span>
                 <span class="ctrl-text" id="ctrl-text-3"></span>
             </button>
         </div>
@@ -620,6 +624,7 @@
     </div>
 
     <script src="/shared/soundManager.js"></script>
+    <script src="/shared/wakeLock.js"></script>
     <script src="/socket.io/socket.io.js"></script>
     <script src="player.js"></script>
 </body>
