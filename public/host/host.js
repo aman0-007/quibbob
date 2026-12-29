@@ -16,6 +16,7 @@ const soundToggleBtn = document.getElementById('sound-toggle-btn');
 const soundIcon = document.getElementById('sound-icon');
 const soundLabel = document.getElementById('sound-label');
 const reconnectBadge = document.getElementById('reconnect-badge');
+const hostToast = document.getElementById('host-toast');
 const questionProgress = document.getElementById('question-progress');
 const quizActiveTitleBadge = document.getElementById('quiz-active-title');
 const playerLink = document.getElementById('player-link');
@@ -23,8 +24,10 @@ const playerLink = document.getElementById('player-link');
 // QR elements
 const qrCard = document.getElementById('qr-card');
 const qrCodeImg = document.getElementById('qr-code-img');
+const qrPlaceholder = document.getElementById('qr-placeholder');
 const qrModal = document.getElementById('qr-modal');
 const qrModalImg = document.getElementById('qr-modal-img');
+const qrModalPlaceholder = document.getElementById('qr-modal-placeholder');
 const qrModalPin = document.getElementById('qr-modal-pin');
 const closeQrModalBtn = document.getElementById('close-qr-modal');
 
@@ -64,18 +67,31 @@ const newAns3Input = document.getElementById('new-ans-3');
 const saveQuestionBtn = document.getElementById('save-question-btn');
 const cancelEditBtn = document.getElementById('cancel-edit-btn');
 
+// Confirm dialog elements
+const confirmModal = document.getElementById('confirm-modal');
+const confirmModalTitle = document.getElementById('confirm-modal-title');
+const confirmModalMessage = document.getElementById('confirm-modal-message');
+const closeConfirmModalBtn = document.getElementById('close-confirm-modal');
+const confirmCancelBtn = document.getElementById('confirm-cancel-btn');
+const confirmOkBtn = document.getElementById('confirm-ok-btn');
+
+// Final leaderboard modal
+const finalLeaderboardModal = document.getElementById('final-leaderboard-modal');
+
 // Analytics elements
 const analyticsPanel = document.getElementById('analytics-panel');
 const accuracyStat = document.getElementById('accuracy-stat');
 const fastestStat = document.getElementById('fastest-stat');
 
 // Game state variables
+const HOST_SESSION_KEY = 'zb_host_session';
 let currentPin = null;
 let currentHostToken = null;
 let allPlayers = [];
 let currentQuiz = {
     id: 'general',
     title: 'General Knowledge & Trivia',
+    questionsCount: 0,
     questions: []
 };
 let draftQuestions = [];
@@ -87,6 +103,14 @@ let currentSettings = {
     streakBonus: true,
     showAnswersOnDevice: true
 };
+
+let toastTimer = null;
+let reconnectBadgeTimer = null;
+let lastFocusedElement = null;
+let confirmResolver = null;
+let lastPodiumRanking = [];
+let podiumTimeouts = [];
+let actionLocked = false;
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -100,7 +124,129 @@ function escapeHtml(value) {
 function safeColor(value) {
     return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(String(value || '').trim())
         ? String(value).trim()
-        : '#eb2754';
+        : '#d61f49';
+}
+
+function normalizeQuizState(raw) {
+    const questions = Array.isArray(raw && raw.questions) ? raw.questions : [];
+    const id = (raw && (raw.id || raw.quizId)) || 'general';
+    const title = (raw && (raw.title || raw.quizTitle)) || 'Custom Quiz';
+    return {
+        id,
+        title,
+        questionsCount: (raw && raw.questionsCount) || questions.length,
+        questions
+    };
+}
+
+function showHostToast(message, type = 'error', duration = 3800) {
+    if (!hostToast) return;
+    if (toastTimer) clearTimeout(toastTimer);
+    hostToast.textContent = message;
+    hostToast.className = `host-toast ${type === 'success' ? 'success' : type === 'info' ? 'info' : ''}`.trim();
+    toastTimer = setTimeout(() => {
+        hostToast.classList.add('hidden');
+        toastTimer = null;
+    }, duration);
+}
+
+function showReconnectBadge(message, autoHideMs = 0) {
+    if (reconnectBadgeTimer) {
+        clearTimeout(reconnectBadgeTimer);
+        reconnectBadgeTimer = null;
+    }
+    reconnectBadge.innerText = message;
+    reconnectBadge.classList.remove('hidden');
+    if (autoHideMs > 0) {
+        reconnectBadgeTimer = setTimeout(() => {
+            reconnectBadge.classList.add('hidden');
+            reconnectBadgeTimer = null;
+        }, autoHideMs);
+    }
+}
+
+function openModal(modalEl) {
+    if (!modalEl) return;
+    lastFocusedElement = document.activeElement;
+    modalEl.classList.remove('hidden');
+    const firstFocusable = modalEl.querySelector('button, input, textarea, select, [tabindex="0"]');
+    if (firstFocusable) firstFocusable.focus();
+}
+
+function closeModal(modalEl) {
+    if (!modalEl) return;
+    modalEl.classList.add('hidden');
+    if (lastFocusedElement && typeof lastFocusedElement.focus === 'function') {
+        lastFocusedElement.focus();
+    }
+    lastFocusedElement = null;
+}
+
+function showConfirmDialog(title, message, confirmLabel = 'Confirm') {
+    if (confirmResolver) {
+        confirmResolver(false);
+        confirmResolver = null;
+    }
+    confirmModalTitle.textContent = title;
+    confirmModalMessage.textContent = message;
+    confirmOkBtn.textContent = confirmLabel;
+    openModal(confirmModal);
+    return new Promise((resolve) => {
+        confirmResolver = resolve;
+    });
+}
+
+function resolveConfirmDialog(result) {
+    closeModal(confirmModal);
+    if (confirmResolver) {
+        const fn = confirmResolver;
+        confirmResolver = null;
+        fn(result);
+    }
+}
+
+closeConfirmModalBtn.addEventListener('click', () => resolveConfirmDialog(false));
+confirmCancelBtn.addEventListener('click', () => resolveConfirmDialog(false));
+confirmOkBtn.addEventListener('click', () => resolveConfirmDialog(true));
+confirmModal.addEventListener('click', (e) => {
+    if (e.target === confirmModal) resolveConfirmDialog(false);
+});
+
+function updateQrDisplay(qrDataUrl, pin) {
+    qrModalPin.innerText = pin || '....';
+    if (qrDataUrl) {
+        qrCodeImg.src = qrDataUrl;
+        qrCodeImg.classList.remove('hidden');
+        if (qrPlaceholder) qrPlaceholder.classList.add('hidden');
+
+        qrModalImg.src = qrDataUrl;
+        qrModalImg.classList.remove('hidden');
+        if (qrModalPlaceholder) qrModalPlaceholder.classList.add('hidden');
+    } else {
+        qrCodeImg.removeAttribute('src');
+        qrCodeImg.classList.add('hidden');
+        if (qrPlaceholder) {
+            qrPlaceholder.textContent = 'QR unavailable';
+            qrPlaceholder.classList.remove('hidden');
+        }
+
+        qrModalImg.removeAttribute('src');
+        qrModalImg.classList.add('hidden');
+        if (qrModalPlaceholder) qrModalPlaceholder.classList.remove('hidden');
+    }
+}
+
+function applyQuizUI(quizObj) {
+    currentQuiz = normalizeQuizState(quizObj);
+    draftQuestions = JSON.parse(JSON.stringify(currentQuiz.questions));
+    quizQCountSpan.innerText = draftQuestions.length;
+    const activeTitleText = document.getElementById('quiz-active-title-text');
+    if (activeTitleText) {
+        activeTitleText.innerText = currentQuiz.title;
+    } else {
+        quizActiveTitleBadge.innerText = currentQuiz.title;
+    }
+    quizPackSelect.value = currentQuiz.id;
 }
 
 // === Sound Toggle Setup ===
@@ -131,75 +277,84 @@ soundToggleBtn.addEventListener('click', () => {
 });
 
 // === Socket Connection & Initialization ===
+function getSavedHostSession() {
+    try {
+        const raw = sessionStorage.getItem(HOST_SESSION_KEY) || sessionStorage.getItem('bb_host_session');
+        return raw ? JSON.parse(raw) : null;
+    } catch {
+        sessionStorage.removeItem(HOST_SESSION_KEY);
+        sessionStorage.removeItem('bb_host_session');
+        return null;
+    }
+}
+
+function clearSavedHostSession() {
+    sessionStorage.removeItem(HOST_SESSION_KEY);
+    sessionStorage.removeItem('bb_host_session');
+}
+
 socket.on('connect', () => {
     statusText.innerText = 'Connected to Server!';
     statusText.style.color = '#a8ff78';
 
-    // Check for saved host session in sessionStorage
-    const savedSession = sessionStorage.getItem('bb_host_session');
-    if (savedSession) {
-        try {
-            const { pin, hostToken } = JSON.parse(savedSession);
-            if (pin && hostToken) {
-                reconnectBadge.classList.remove('hidden');
-                reconnectBadge.innerText = `Reconnecting to ${pin}...`;
-                socket.emit('hostReconnect', { pin, hostToken });
-                return;
-            }
-        } catch (e) {
-            sessionStorage.removeItem('bb_host_session');
-        }
+    const saved = getSavedHostSession();
+    if (saved && saved.pin && saved.hostToken) {
+        showReconnectBadge(`Reconnecting to ${saved.pin}...`);
+        socket.emit('hostReconnect', { pin: saved.pin, hostToken: saved.hostToken });
+        return;
     }
 
-    // No existing session, request game creation with origin
     socket.emit('hostCreateGame', {
         origin: window.location.origin
     });
+});
+
+socket.on('disconnect', () => {
+    statusText.innerText = 'Disconnected — reconnecting...';
+    statusText.style.color = '#f2ce46';
+    showReconnectBadge('Connection Lost...');
+    if (window.soundEngine) {
+        window.soundEngine.stopCountdownMusic();
+    }
+});
+
+socket.on('connect_error', () => {
+    statusText.innerText = 'Unable to reach server. Retrying...';
+    statusText.style.color = '#ff9bb0';
+});
+
+socket.on('sessionReplaced', (data) => {
+    clearSavedHostSession();
+    showHostToast((data && data.message) || 'Host session opened in another tab.', 'info', 6000);
+});
+
+socket.on('actionError', (data) => {
+    actionLocked = false;
+    showHostToast((data && data.message) || 'Action could not be completed.');
 });
 
 // Session creation response
 socket.on('gameCreated', (data) => {
     currentPin = data.pin;
     currentHostToken = data.hostToken;
-    sessionStorage.setItem('bb_host_session', JSON.stringify({ pin: data.pin, hostToken: data.hostToken }));
+    sessionStorage.setItem(HOST_SESSION_KEY, JSON.stringify({ pin: data.pin, hostToken: data.hostToken }));
 
     document.getElementById('game-pin').innerText = data.pin;
     const urlSpan = document.getElementById('join-url-text');
-    if (urlSpan) {
-        urlSpan.innerText = window.location.origin + '/';
-    }
-    if (playerLink) {
-        playerLink.href = `/?pin=${data.pin}`;
-    }
+    if (urlSpan) urlSpan.innerText = window.location.origin + '/';
+    if (playerLink) playerLink.href = `/?pin=${data.pin}`;
 
-    // Update QR Code
-    if (data.qrDataUrl) {
-        qrCodeImg.src = data.qrDataUrl;
-        qrModalImg.src = data.qrDataUrl;
-        qrModalPin.innerText = data.pin;
-    }
+    updateQrDisplay(data.qrDataUrl, data.pin);
 
-    // Update Settings UI
     if (data.settings) {
         currentSettings = data.settings;
         syncSettingsUI(currentSettings);
     }
 
-    // Update Quiz state
     if (data.currentQuiz) {
-        currentQuiz = data.currentQuiz;
-        draftQuestions = JSON.parse(JSON.stringify(data.currentQuiz.questions || []));
-        quizQCountSpan.innerText = draftQuestions.length;
-        const activeTitleText = document.getElementById('quiz-active-title-text');
-        if (activeTitleText) {
-            activeTitleText.innerText = data.currentQuiz.title;
-        } else {
-            quizActiveTitleBadge.innerText = data.currentQuiz.title;
-        }
-        quizPackSelect.value = data.currentQuiz.id;
+        applyQuizUI(data.currentQuiz);
     }
 
-    // Start upbeat lobby music
     if (window.soundEngine) {
         window.soundEngine.startLobbyMusic();
     }
@@ -208,15 +363,13 @@ socket.on('gameCreated', (data) => {
 // Host Reconnect failed -> create fresh
 socket.on('hostReconnectError', () => {
     reconnectBadge.classList.add('hidden');
-    sessionStorage.removeItem('bb_host_session');
+    clearSavedHostSession();
     socket.emit('hostCreateGame', { origin: window.location.origin });
 });
 
 // Host State Restored
 socket.on('hostStateRestored', (data) => {
-    reconnectBadge.classList.remove('hidden');
-    reconnectBadge.innerText = 'Session Restored!';
-    setTimeout(() => reconnectBadge.classList.add('hidden'), 3500);
+    showReconnectBadge('Session Restored!', 3500);
 
     currentPin = data.pin;
     allPlayers = data.players || [];
@@ -224,16 +377,7 @@ socket.on('hostStateRestored', (data) => {
     syncSettingsUI(currentSettings);
 
     if (data.currentQuiz) {
-        currentQuiz = data.currentQuiz;
-        draftQuestions = JSON.parse(JSON.stringify(data.currentQuiz.questions || []));
-        quizQCountSpan.innerText = draftQuestions.length;
-        const activeTitleText = document.getElementById('quiz-active-title-text');
-        if (activeTitleText) {
-            activeTitleText.innerText = data.currentQuiz.title;
-        } else {
-            quizActiveTitleBadge.innerText = data.currentQuiz.title;
-        }
-        quizPackSelect.value = data.currentQuiz.id;
+        applyQuizUI(data.currentQuiz);
     }
 
     document.getElementById('game-pin').innerText = data.pin;
@@ -241,21 +385,15 @@ socket.on('hostStateRestored', (data) => {
     if (urlSpan) urlSpan.innerText = window.location.origin + '/';
     if (playerLink) playerLink.href = `/?pin=${data.pin}`;
 
-    if (data.qrDataUrl) {
-        qrCodeImg.src = data.qrDataUrl;
-        qrModalImg.src = data.qrDataUrl;
-        qrModalPin.innerText = data.pin;
-    }
+    updateQrDisplay(data.qrDataUrl, data.pin);
 
-    // Re-render lobby players
     playerList.innerHTML = '';
     allPlayers.forEach(p => addPlayerToLobbyUI(p));
     updatePlayerCountUI();
 
-    // Reconstruct state
     if (data.state === 'lobby') {
         showScreen('lobby');
-        if (allPlayers.length > 0) startBtn.disabled = false;
+        if (allPlayers.some(p => p.connected !== false)) startBtn.disabled = false;
         if (window.soundEngine) window.soundEngine.startLobbyMusic();
     } else if (data.state === 'playing') {
         showScreen('game');
@@ -310,18 +448,17 @@ function showScreen(screen) {
 }
 
 // === QR Code Enlarge Modal ===
-qrCard.addEventListener('click', () => {
-    qrModal.classList.remove('hidden');
-});
-
-closeQrModalBtn.addEventListener('click', () => {
-    qrModal.classList.add('hidden');
-});
-
-qrModal.addEventListener('click', (e) => {
-    if (e.target === qrModal) {
-        qrModal.classList.add('hidden');
+qrCard.addEventListener('click', () => openModal(qrModal));
+qrCard.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openModal(qrModal);
     }
+});
+
+closeQrModalBtn.addEventListener('click', () => closeModal(qrModal));
+qrModal.addEventListener('click', (e) => {
+    if (e.target === qrModal) closeModal(qrModal);
 });
 
 // === Toggleable Game Settings Logic ===
@@ -330,9 +467,8 @@ toggleSettingsBtn.addEventListener('click', () => {
 });
 
 function syncSettingsUI(settings) {
-    // Timer
     timerSegmentButtons.forEach(btn => {
-        if (parseInt(btn.getAttribute('data-time')) === parseInt(settings.questionTimer)) {
+        if (parseInt(btn.getAttribute('data-time'), 10) === parseInt(settings.questionTimer, 10)) {
             btn.classList.add('active');
         } else {
             btn.classList.remove('active');
@@ -353,17 +489,15 @@ function broadcastSettingsChange() {
     });
 }
 
-// Segmented timer buttons
 timerSegmentButtons.forEach(btn => {
     btn.addEventListener('click', () => {
         timerSegmentButtons.forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        currentSettings.questionTimer = parseInt(btn.getAttribute('data-time'));
+        currentSettings.questionTimer = parseInt(btn.getAttribute('data-time'), 10);
         broadcastSettingsChange();
     });
 });
 
-// Checkboxes
 shuffleQuestionsToggle.addEventListener('change', () => {
     currentSettings.shuffleQuestions = shuffleQuestionsToggle.checked;
     broadcastSettingsChange();
@@ -398,40 +532,36 @@ quizPackSelect.addEventListener('change', () => {
 });
 
 socket.on('quizUpdated', (data) => {
-    currentQuiz = data;
-    draftQuestions = JSON.parse(JSON.stringify(data.questions || []));
-    quizQCountSpan.innerText = draftQuestions.length;
-    const activeTitleText = document.getElementById('quiz-active-title-text');
-    if (activeTitleText) {
-        activeTitleText.innerText = data.quizTitle;
-    } else {
-        quizActiveTitleBadge.innerText = data.quizTitle;
-    }
-    quizPackSelect.value = data.quizId;
+    applyQuizUI(data);
+    showHostToast(`Quiz set to "${currentQuiz.title}"`, 'success', 2400);
 });
 
 socket.on('quizError', (data) => {
-    alert((data && data.message) || 'Could not update quiz.');
-    quizPackSelect.value = currentQuiz.quizId || currentQuiz.id || 'general';
+    showHostToast((data && data.message) || 'Could not update quiz.');
+    quizPackSelect.value = currentQuiz.id || 'general';
 });
 
-openQuizBuilderBtn.addEventListener('click', () => {
-    openQuizBuilder();
-});
+openQuizBuilderBtn.addEventListener('click', () => openQuizBuilder());
 
 function openQuizBuilder() {
-    customQuizTitleInput.value = currentQuiz.title.replace(/^[^\w]+/, '').trim() || 'Custom Quiz';
+    draftQuestions = JSON.parse(JSON.stringify(currentQuiz.questions || []));
+    customQuizTitleInput.value = currentQuiz.title || 'Custom Quiz';
+    jsonDrawer.classList.add('hidden');
     renderDraftQuestionsList();
     resetQuestionForm();
-    quizBuilderModal.classList.remove('hidden');
+    openModal(quizBuilderModal);
 }
 
-closeQuizBuilderBtn.addEventListener('click', () => {
-    quizBuilderModal.classList.add('hidden');
-});
+function closeQuizBuilderModal() {
+    closeModal(quizBuilderModal);
+    // Restore active quiz in dropdown if user cancelled selecting Custom Quiz
+    quizPackSelect.value = currentQuiz.id || 'general';
+}
 
-discardQuizBtn.addEventListener('click', () => {
-    quizBuilderModal.classList.add('hidden');
+closeQuizBuilderBtn.addEventListener('click', closeQuizBuilderModal);
+discardQuizBtn.addEventListener('click', closeQuizBuilderModal);
+quizBuilderModal.addEventListener('click', (e) => {
+    if (e.target === quizBuilderModal) closeQuizBuilderModal();
 });
 
 function renderDraftQuestionsList() {
@@ -444,10 +574,10 @@ function renderDraftQuestionsList() {
         item.innerHTML = `
             <span class="builder-q-title"><strong>${idx + 1}.</strong> ${escapeHtml(q.text)}</span>
             <div class="builder-q-actions">
-                <button class="action-icon-btn edit-q-btn" data-idx="${idx}" title="Edit question">
+                <button class="action-icon-btn edit-q-btn" type="button" data-idx="${idx}" title="Edit question" aria-label="Edit question ${idx + 1}">
                     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                 </button>
-                <button class="action-icon-btn del-q-btn" data-idx="${idx}" title="Delete question">
+                <button class="action-icon-btn del-q-btn" type="button" data-idx="${idx}" title="Delete question" aria-label="Delete question ${idx + 1}">
                     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
                 </button>
             </div>
@@ -455,23 +585,27 @@ function renderDraftQuestionsList() {
         builderQuestionsList.appendChild(item);
     });
 
-    // Wire up Edit & Delete
     builderQuestionsList.querySelectorAll('.edit-q-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            const idx = parseInt(e.currentTarget.getAttribute('data-idx'));
+            const idx = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
             loadQuestionToForm(idx);
         });
     });
 
     builderQuestionsList.querySelectorAll('.del-q-btn').forEach(btn => {
         btn.addEventListener('click', (e) => {
-            const idx = parseInt(e.currentTarget.getAttribute('data-idx'));
+            const idx = parseInt(e.currentTarget.getAttribute('data-idx'), 10);
             if (draftQuestions.length <= 1) {
-                alert('A quiz must have at least 1 question.');
+                showHostToast('A quiz must have at least 1 question.');
                 return;
             }
             draftQuestions.splice(idx, 1);
-            if (editingQuestionIndex === idx) resetQuestionForm();
+            if (editingQuestionIndex === idx) {
+                resetQuestionForm();
+            } else if (idx < editingQuestionIndex) {
+                editingQuestionIndex--;
+                formModeTitle.innerText = `Edit Question #${editingQuestionIndex + 1}`;
+            }
             renderDraftQuestionsList();
         });
     });
@@ -509,9 +643,7 @@ function resetQuestionForm() {
     cancelEditBtn.classList.add('hidden');
 }
 
-cancelEditBtn.addEventListener('click', () => {
-    resetQuestionForm();
-});
+cancelEditBtn.addEventListener('click', () => resetQuestionForm());
 
 saveQuestionBtn.addEventListener('click', () => {
     const prompt = newQTextInput.value.trim();
@@ -521,12 +653,12 @@ saveQuestionBtn.addEventListener('click', () => {
     const a3 = newAns3Input.value.trim();
 
     if (!prompt || !a0 || !a1 || !a2 || !a3) {
-        alert('Please fill in the question prompt and all 4 answer options.');
+        showHostToast('Please fill in the question prompt and all 4 answer options.');
         return;
     }
 
     const correctRadio = document.querySelector('input[name="correct-answer"]:checked');
-    const correctIdx = correctRadio ? parseInt(correctRadio.value) : 0;
+    const correctIdx = correctRadio ? parseInt(correctRadio.value, 10) : 0;
 
     const questionObj = {
         text: prompt,
@@ -558,42 +690,61 @@ applyJsonBtn.addEventListener('click', () => {
         if (!Array.isArray(parsed) || parsed.length === 0) {
             throw new Error('Must be a non-empty array of questions.');
         }
+        if (parsed.length > 100) {
+            throw new Error('Maximum 100 questions allowed.');
+        }
 
-        // Validate each question structure
-        const validated = parsed.map(item => {
-            if (!item.text || !Array.isArray(item.answers) || item.answers.length !== 4 || item.correct === undefined) {
-                throw new Error('Each question must have text, answers [4 strings], and correct (0-3).');
+        const validated = parsed.map((item, idx) => {
+            if (!item || typeof item !== 'object') {
+                throw new Error(`Question ${idx + 1} must be an object.`);
             }
-            return {
-                text: String(item.text),
-                answers: item.answers.map(String),
-                correct: Math.max(0, Math.min(3, parseInt(item.correct) || 0))
-            };
+            const text = typeof item.text === 'string' ? item.text.trim() : '';
+            if (!text || text.length > 300) {
+                throw new Error(`Question ${idx + 1} text must be 1-300 characters.`);
+            }
+            if (!Array.isArray(item.answers) || item.answers.length !== 4) {
+                throw new Error(`Question ${idx + 1} must have exactly 4 answers.`);
+            }
+            const answers = item.answers.map((ans, aIdx) => {
+                const cleaned = typeof ans === 'string' ? ans.trim() : '';
+                if (!cleaned || cleaned.length > 150) {
+                    throw new Error(`Question ${idx + 1} answer ${aIdx + 1} must be 1-150 characters.`);
+                }
+                return cleaned;
+            });
+            if (!Number.isInteger(item.correct) || item.correct < 0 || item.correct > 3) {
+                throw new Error(`Question ${idx + 1} correct index must be an integer between 0 and 3.`);
+            }
+            return { text, answers, correct: item.correct };
         });
 
         draftQuestions = validated;
+        resetQuestionForm();
         renderDraftQuestionsList();
         jsonDrawer.classList.add('hidden');
-        alert(`Successfully imported ${validated.length} questions!`);
+        showHostToast(`Imported ${validated.length} questions!`, 'success');
     } catch (err) {
-        alert(`JSON Import Error: ${err.message}`);
+        showHostToast(`JSON Import Error: ${err.message}`);
     }
 });
 
-exportJsonBtn.addEventListener('click', () => {
+exportJsonBtn.addEventListener('click', async () => {
     jsonTextarea.value = JSON.stringify(draftQuestions, null, 2);
     jsonTextarea.select();
     try {
-        navigator.clipboard.writeText(jsonTextarea.value);
-        alert('JSON copied to clipboard!');
-    } catch (e) {
-        alert('JSON ready in box — you can copy it manually.');
+        if (!navigator.clipboard || !navigator.clipboard.writeText) {
+            throw new Error('Clipboard unavailable');
+        }
+        await navigator.clipboard.writeText(jsonTextarea.value);
+        showHostToast('JSON copied to clipboard!', 'success');
+    } catch {
+        showHostToast('JSON ready in box — copy it manually.', 'info');
     }
 });
 
 saveQuizBtn.addEventListener('click', () => {
     if (draftQuestions.length === 0) {
-        alert('Your quiz must have at least 1 question!');
+        showHostToast('Your quiz must have at least 1 question.');
         return;
     }
 
@@ -604,7 +755,7 @@ saveQuizBtn.addEventListener('click', () => {
         quizTitle: title
     });
 
-    quizBuilderModal.classList.add('hidden');
+    closeModal(quizBuilderModal);
 });
 
 // === Lobby Players & Kick Player Feature ===
@@ -627,17 +778,20 @@ function addPlayerToLobbyUI(player) {
             ${player.avatar}
         </div>
         <span>${safeName}${player.connected === false ? ' (offline)' : ''}</span>
-        <button class="kick-btn" data-public-id="${escapeHtml(player.publicId || '')}" data-id="${escapeHtml(player.id)}" title="Kick ${safeName} from lobby">
+        <button class="kick-btn" type="button" data-public-id="${escapeHtml(player.publicId || '')}" data-id="${escapeHtml(player.id)}" title="Kick ${safeName} from lobby" aria-label="Kick ${safeName} from lobby">
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
     `;
 
-    // Wire kick event
     const kickBtn = li.querySelector('.kick-btn');
-    kickBtn.addEventListener('click', (e) => {
+    kickBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
-        const confirmKick = confirm(`Are you sure you want to kick ${player.name}?`);
-        if (confirmKick) {
+        const confirmed = await showConfirmDialog(
+            'Remove Player',
+            `Are you sure you want to remove ${player.name} from the lobby?`,
+            'Remove'
+        );
+        if (confirmed) {
             socket.emit('hostKickPlayer', {
                 pin: currentPin,
                 playerId: player.id,
@@ -653,7 +807,6 @@ function updatePlayerCountUI() {
     startBtn.disabled = connectedCount === 0;
 }
 
-// Player joined
 socket.on('playerJoined', (player) => {
     allPlayers.push(player);
     addPlayerToLobbyUI(player);
@@ -664,7 +817,6 @@ socket.on('playerJoined', (player) => {
     }
 });
 
-// Player kicked acknowledgment
 socket.on('playerKickedSuccess', (data) => {
     allPlayers = data.remainingPlayers || allPlayers.filter(p => p.publicId !== data.kickedPublicId && p.id !== data.kickedPlayerId);
     const node = document.getElementById(`player-node-${data.kickedPublicId}`) || document.getElementById(`player-node-${data.kickedPlayerId}`);
@@ -672,7 +824,6 @@ socket.on('playerKickedSuccess', (data) => {
     updatePlayerCountUI();
 });
 
-// Player connection update (disconnect / reconnect)
 socket.on('playerConnectionUpdate', (data) => {
     const p = allPlayers.find(pl => (data.publicId && pl.publicId === data.publicId) || pl.id === data.id);
     if (p) {
@@ -683,9 +834,12 @@ socket.on('playerConnectionUpdate', (data) => {
     }
 });
 
-// Start button
+// Start button (with double-click guard)
 startBtn.addEventListener('click', () => {
-    socket.emit('hostStartGame');
+    if (actionLocked || startBtn.disabled) return;
+    actionLocked = true;
+    startBtn.disabled = true;
+    socket.emit('hostStartGame', { pin: currentPin });
 });
 
 // === Question Logic ===
@@ -708,21 +862,25 @@ function renderQuestionUI(qData, qIndex = 0, totalQuestions = 5) {
     document.getElementById('ans-2').innerText = qData.answers[2];
     document.getElementById('ans-3').innerText = qData.answers[3];
 
-    // Reset bar labels for analytics
     document.getElementById('bar-label-0').innerText = qData.answers[0];
     document.getElementById('bar-label-1').innerText = qData.answers[1];
     document.getElementById('bar-label-2').innerText = qData.answers[2];
     document.getElementById('bar-label-3').innerText = qData.answers[3];
 
-    // Reset bars
+    // Snap bars back to 0% without animating downward
     for (let i = 0; i < 4; i++) {
-        document.getElementById(`bar-${i}`).style.height = '0%';
+        const bar = document.getElementById(`bar-${i}`);
+        bar.classList.add('no-transition');
+        bar.style.height = '0%';
+        void bar.offsetHeight;
+        bar.classList.remove('no-transition');
         document.getElementById(`count-${i}`).innerText = '0';
         document.getElementById(`badge-${i}`).innerText = '';
     }
 }
 
 socket.on('showQuestion', (data) => {
+    actionLocked = false;
     showScreen('game');
     renderQuestionUI(data, data.questionIndex, data.totalQuestions);
 
@@ -731,7 +889,6 @@ socket.on('showQuestion', (data) => {
     }
 });
 
-// Update clock & tension
 socket.on('timerUpdate', (timeLeft) => {
     timerDisplay.innerText = timeLeft;
 
@@ -746,10 +903,9 @@ socket.on('timerUpdate', (timeLeft) => {
     }
 });
 
-// Update live answer count
 socket.on('updateAnswerCount', (data) => {
     const count = typeof data === 'object' ? data.count : data;
-    const total = typeof data === 'object' ? data.total : (parseInt(totalAnswersNeededDisplay.innerText) || 1);
+    const total = typeof data === 'object' ? data.total : (parseInt(totalAnswersNeededDisplay.innerText, 10) || 1);
     answersReceivedDisplay.innerText = count;
     totalAnswersNeededDisplay.innerText = total;
 
@@ -757,18 +913,15 @@ socket.on('updateAnswerCount', (data) => {
     answersProgressBar.style.width = `${pct}%`;
 });
 
-// Highlight correct answer and reveal Real-Time Answer Distribution Analytics
 function highlightCorrectAnswer(analyticsData) {
     const correctIndex = typeof analyticsData === 'object' ? analyticsData.correctIndex : analyticsData;
 
-    // Dim incorrect cards
     for (let i = 0; i < 4; i++) {
         if (i !== correctIndex) {
             document.getElementById(`card-${i}`).classList.add('dimmed');
         }
     }
 
-    // Populate Analytics Panel if data present
     if (typeof analyticsData === 'object' && analyticsData.distribution) {
         analyticsPanel.classList.remove('hidden');
 
@@ -779,24 +932,23 @@ function highlightCorrectAnswer(analyticsData) {
             const pct = percentages[i] || 0;
 
             document.getElementById(`count-${i}`).innerText = `${count} (${pct}%)`;
-            document.getElementById(`bar-${i}`).style.height = `${Math.max(6, pct)}%`;
+            document.getElementById(`bar-${i}`).style.height = count > 0 ? `${Math.max(8, pct)}%` : '0%';
 
             const badge = document.getElementById(`badge-${i}`);
             if (i === correctIndex) {
                 badge.innerHTML = `<svg class="bar-badge-svg" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#26890c"/><path d="M8 12l3 3 5-6" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
             } else if (count > 0) {
-                badge.innerHTML = `<svg class="bar-badge-svg" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#eb2754"/><path d="M15 9l-6 6M9 9l6 6" stroke="white" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+                badge.innerHTML = `<svg class="bar-badge-svg" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="#d61f49"/><path d="M15 9l-6 6M9 9l6 6" stroke="white" stroke-width="2.5" stroke-linecap="round"/></svg>`;
             } else {
                 badge.innerHTML = '';
             }
         }
 
-        // Summary stats
         accuracyStat.innerHTML = `
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" class="inline-svg"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
             <span>Question Accuracy: <strong>${accuracyPct}%</strong> (${analyticsData.correctCount}/${analyticsData.totalAnswered} correct)</span>
         `;
-        
+
         if (fastestResponder) {
             fastestStat.innerHTML = `
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" class="inline-svg"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="currentColor"/></svg>
@@ -823,22 +975,19 @@ socket.on('showCorrectAnswer', (analyticsData) => {
     }
 });
 
-// Next button clicks
-nextBtn.addEventListener('click', () => {
-    socket.emit('hostNext');
-});
+// Next button clicks (with double-click guard)
+function triggerHostNext() {
+    if (actionLocked) return;
+    actionLocked = true;
+    socket.emit('hostNext', { pin: currentPin });
+}
 
-scoreboardNextBtn.addEventListener('click', () => {
-    socket.emit('hostNext');
-});
+nextBtn.addEventListener('click', triggerHostNext);
+scoreboardNextBtn.addEventListener('click', triggerHostNext);
 
 // === Scoreboard Logic ===
 function renderScoreboardUI(topPlayers, isFinal) {
-    if (isFinal) {
-        scoreboardNextBtn.innerText = 'Show Final Podium';
-    } else {
-        scoreboardNextBtn.innerText = 'Next Question';
-    }
+    scoreboardNextBtn.innerText = isFinal ? 'Show Final Podium' : 'Next Question';
 
     const list = document.getElementById('leaderboard-list');
     list.innerHTML = '';
@@ -873,6 +1022,7 @@ function renderScoreboardUI(topPlayers, isFinal) {
 }
 
 socket.on('showScoreboard', (topPlayers, isFinal) => {
+    actionLocked = false;
     showScreen('scoreboard');
     renderScoreboardUI(topPlayers, isFinal);
 
@@ -882,10 +1032,7 @@ socket.on('showScoreboard', (topPlayers, isFinal) => {
     }
 });
 
-// === Authentic Kahoot Final Podium & Celebration Logic ===
-let lastPodiumRanking = [];
-let podiumTimeouts = [];
-
+// === Final Podium & Celebration Logic ===
 function clearPodiumTimeouts() {
     podiumTimeouts.forEach(t => clearTimeout(t));
     podiumTimeouts = [];
@@ -909,9 +1056,75 @@ function spawnAmbientStars() {
     }
 }
 
+function getMedalMarkup(rank) {
+    if (rank === 1) {
+        return `<svg viewBox="0 0 24 24" width="46" height="46" fill="#ffd700" stroke="#b8860b" stroke-width="1.5" class="podium-crown-svg">
+            <path d="M2 19h20v2H2z" fill="#b8860b"/>
+            <polygon points="3,17 7,9 12,14 17,9 21,17"/>
+            <circle cx="3" cy="17" r="1.5" fill="#ffffff"/>
+            <circle cx="7" cy="9" r="1.5" fill="#ffffff"/>
+            <circle cx="12" cy="14" r="1.5" fill="#ffffff"/>
+            <circle cx="17" cy="9" r="1.5" fill="#ffffff"/>
+            <circle cx="21" cy="17" r="1.5" fill="#ffffff"/>
+        </svg>`;
+    }
+    if (rank === 2) {
+        return `<div class="podium-medal-badge">
+            <svg viewBox="0 0 24 24" width="34" height="34" fill="none">
+                <circle cx="12" cy="12" r="10" fill="url(#silverGrad2)" stroke="#adb5bd" stroke-width="2"/>
+                <path d="M12 6.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="#1e053a"/>
+                <defs>
+                    <linearGradient id="silverGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#ffffff"/>
+                        <stop offset="100%" stop-color="#ced4da"/>
+                    </linearGradient>
+                </defs>
+            </svg>
+        </div>`;
+    }
+    return `<div class="podium-medal-badge">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none">
+            <circle cx="12" cy="12" r="10" fill="url(#bronzeGrad3)" stroke="#a04000" stroke-width="2"/>
+            <path d="M12 6.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="#ffffff"/>
+            <defs>
+                <linearGradient id="bronzeGrad3" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="#f5b041"/>
+                    <stop offset="100%" stop-color="#ba4a00"/>
+                </linearGradient>
+            </defs>
+        </svg>
+    </div>`;
+}
+
+function buildPodiumColumn(player, fallbackRank) {
+    const displayRank = Math.min(3, Math.max(1, player.rank || fallbackRank));
+    const col = document.createElement('div');
+    col.className = `podium-column col-rank-${displayRank}`;
+    col.innerHTML = `
+        <div class="podium-user-group">
+            <div class="podium-medal-crown">
+                ${getMedalMarkup(displayRank)}
+            </div>
+            <div class="podium-avatar-card" style="background-color: ${safeColor(player.color)}">${player.avatar}</div>
+            <span class="podium-user-name" title="${escapeHtml(player.name)}">${escapeHtml(player.name)}</span>
+            <span class="podium-score-pill">${player.score.toLocaleString()} pts</span>
+        </div>
+        <div class="podium-3d-block">
+            <div class="block-top-face"></div>
+            <div class="block-front-face">
+                <span class="block-rank-number">${player.rank || fallbackRank}</span>
+            </div>
+            <div class="block-floor-shadow"></div>
+        </div>
+    `;
+    return col;
+}
+
 function renderPodiumUI(finalRanking) {
     lastPodiumRanking = Array.isArray(finalRanking) ? finalRanking : [];
     clearPodiumTimeouts();
+    if (window.confettiEngine) window.confettiEngine.stop();
+    if (window.soundEngine) window.soundEngine.clearPendingTimers();
     spawnAmbientStars();
 
     const stage = document.getElementById('podium-stage');
@@ -937,109 +1150,19 @@ function renderPodiumUI(finalRanking) {
     let col1 = null;
     let col3 = null;
 
-    // 2nd Place Column (Rendered on Left of Stage)
     if (second) {
-        col2 = document.createElement('div');
-        col2.className = 'podium-column col-rank-2';
-        col2.innerHTML = `
-            <div class="podium-user-group">
-                <div class="podium-medal-crown">
-                    <div class="podium-medal-badge">
-                        <svg viewBox="0 0 24 24" width="34" height="34" fill="none">
-                            <circle cx="12" cy="12" r="10" fill="url(#silverGrad2)" stroke="#adb5bd" stroke-width="2"/>
-                            <path d="M12 6.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="#1e053a"/>
-                            <defs>
-                                <linearGradient id="silverGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stop-color="#ffffff"/>
-                                    <stop offset="100%" stop-color="#ced4da"/>
-                                </linearGradient>
-                            </defs>
-                        </svg>
-                    </div>
-                </div>
-                <div class="podium-avatar-card" style="background-color: ${safeColor(second.color)}">${second.avatar}</div>
-                <span class="podium-user-name" title="${escapeHtml(second.name)}">${escapeHtml(second.name)}</span>
-                <span class="podium-score-pill">${second.score.toLocaleString()} pts</span>
-            </div>
-            <div class="podium-3d-block">
-                <div class="block-top-face"></div>
-                <div class="block-front-face">
-                    <span class="block-rank-number">${second.rank || 2}</span>
-                </div>
-                <div class="block-floor-shadow"></div>
-            </div>
-        `;
+        col2 = buildPodiumColumn(second, 2);
         stage.appendChild(col2);
     }
-
-    // 1st Place Column (Rendered in Center)
     if (first) {
-        col1 = document.createElement('div');
-        col1.className = 'podium-column col-rank-1';
-        col1.innerHTML = `
-            <div class="podium-user-group">
-                <div class="podium-medal-crown">
-                    <svg viewBox="0 0 24 24" width="46" height="46" fill="#ffd700" stroke="#b8860b" stroke-width="1.5" class="podium-crown-svg">
-                        <path d="M2 19h20v2H2z" fill="#b8860b"/>
-                        <polygon points="3,17 7,9 12,14 17,9 21,17"/>
-                        <circle cx="3" cy="17" r="1.5" fill="#ffffff"/>
-                        <circle cx="7" cy="9" r="1.5" fill="#ffffff"/>
-                        <circle cx="12" cy="14" r="1.5" fill="#ffffff"/>
-                        <circle cx="17" cy="9" r="1.5" fill="#ffffff"/>
-                        <circle cx="21" cy="17" r="1.5" fill="#ffffff"/>
-                    </svg>
-                </div>
-                <div class="podium-avatar-card" style="background-color: ${safeColor(first.color)};">${first.avatar}</div>
-                <span class="podium-user-name" title="${escapeHtml(first.name)}">${escapeHtml(first.name)}</span>
-                <span class="podium-score-pill">${first.score.toLocaleString()} pts</span>
-            </div>
-            <div class="podium-3d-block">
-                <div class="block-top-face"></div>
-                <div class="block-front-face">
-                    <span class="block-rank-number">${first.rank || 1}</span>
-                </div>
-                <div class="block-floor-shadow"></div>
-            </div>
-        `;
+        col1 = buildPodiumColumn(first, 1);
         stage.appendChild(col1);
     }
-
-    // 3rd Place Column (Rendered on Right of Stage)
     if (third) {
-        col3 = document.createElement('div');
-        col3.className = 'podium-column col-rank-3';
-        col3.innerHTML = `
-            <div class="podium-user-group">
-                <div class="podium-medal-crown">
-                    <div class="podium-medal-badge">
-                        <svg viewBox="0 0 24 24" width="30" height="30" fill="none">
-                            <circle cx="12" cy="12" r="10" fill="url(#bronzeGrad3)" stroke="#a04000" stroke-width="2"/>
-                            <path d="M12 6.5l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z" fill="#ffffff"/>
-                            <defs>
-                                <linearGradient id="bronzeGrad3" x1="0%" y1="0%" x2="100%" y2="100%">
-                                    <stop offset="0%" stop-color="#f5b041"/>
-                                    <stop offset="100%" stop-color="#ba4a00"/>
-                                </linearGradient>
-                            </defs>
-                        </svg>
-                    </div>
-                </div>
-                <div class="podium-avatar-card" style="background-color: ${safeColor(third.color)}">${third.avatar}</div>
-                <span class="podium-user-name" title="${escapeHtml(third.name)}">${escapeHtml(third.name)}</span>
-                <span class="podium-score-pill">${third.score.toLocaleString()} pts</span>
-            </div>
-            <div class="podium-3d-block">
-                <div class="block-top-face"></div>
-                <div class="block-front-face">
-                    <span class="block-rank-number">${third.rank || 3}</span>
-                </div>
-                <div class="block-floor-shadow"></div>
-            </div>
-        `;
+        col3 = buildPodiumColumn(third, 3);
         stage.appendChild(col3);
     }
 
-    // Runner-ups cards (4th & 5th)
     const runnerUps = lastPodiumRanking.slice(3, 5);
     if (runnerUps.length > 0) {
         runnerUps.forEach((p, idx) => {
@@ -1055,10 +1178,8 @@ function renderPodiumUI(finalRanking) {
         });
     }
 
-    // === Theatrical Reveal Choreography ===
     let currentTime = 400;
 
-    // Reveal 3rd Place first (if exists)
     if (col3) {
         podiumTimeouts.push(setTimeout(() => {
             if (coneRight) coneRight.style.opacity = '0.38';
@@ -1070,14 +1191,13 @@ function renderPodiumUI(finalRanking) {
             col3.classList.add('revealed');
             if (window.soundEngine) {
                 window.soundEngine.playPillarLand();
-                window.soundEngine.playMedalChime(3);
+                window.soundEngine.playMedalChime(third.rank || 3);
             }
         }, currentTime));
 
         currentTime += 1100;
     }
 
-    // Reveal 2nd Place next (if exists)
     if (col2) {
         podiumTimeouts.push(setTimeout(() => {
             if (coneLeft) coneLeft.style.opacity = '0.38';
@@ -1089,14 +1209,13 @@ function renderPodiumUI(finalRanking) {
             col2.classList.add('revealed');
             if (window.soundEngine) {
                 window.soundEngine.playPillarLand();
-                window.soundEngine.playMedalChime(2);
+                window.soundEngine.playMedalChime(second.rank || 2);
             }
         }, currentTime));
 
         currentTime += 1200;
     }
 
-    // Grand Reveal: 1st Place Champion!
     if (col1) {
         podiumTimeouts.push(setTimeout(() => {
             if (coneCenter) coneCenter.classList.add('champion-spotlight');
@@ -1108,18 +1227,17 @@ function renderPodiumUI(finalRanking) {
             col1.classList.add('revealed');
             if (window.soundEngine) {
                 window.soundEngine.playPillarLand();
+                // playChampionFanfare already schedules crowd applause once
                 window.soundEngine.playChampionFanfare();
-                window.soundEngine.playCrowdApplause();
             }
             if (window.confettiEngine) {
-                window.confettiEngine.launchKahootCannons(8000);
+                window.confettiEngine.launchCannons(8000);
             }
         }, currentTime));
 
         currentTime += 1000;
     }
 
-    // Reveal Runners-up Section
     if (runnerUps.length > 0) {
         podiumTimeouts.push(setTimeout(() => {
             runnerUpsSection.classList.remove('hidden');
@@ -1129,9 +1247,8 @@ function renderPodiumUI(finalRanking) {
 
 // Show Full Leaderboard Modal
 function openFinalLeaderboardModal() {
-    const modal = document.getElementById('final-leaderboard-modal');
     const list = document.getElementById('final-leaderboard-list');
-    if (!modal || !list) return;
+    if (!finalLeaderboardModal || !list) return;
 
     list.innerHTML = '';
     if (!lastPodiumRanking || lastPodiumRanking.length === 0) {
@@ -1159,13 +1276,30 @@ function openFinalLeaderboardModal() {
         });
     }
 
-    modal.classList.remove('hidden');
+    openModal(finalLeaderboardModal);
 }
 
 function closeFinalLeaderboardModal() {
-    const modal = document.getElementById('final-leaderboard-modal');
-    if (modal) modal.classList.add('hidden');
+    closeModal(finalLeaderboardModal);
 }
+
+// Escape key and backdrop closing for all modals
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!confirmModal.classList.contains('hidden')) {
+        resolveConfirmDialog(false);
+    } else if (!quizBuilderModal.classList.contains('hidden')) {
+        closeQuizBuilderModal();
+    } else if (!qrModal.classList.contains('hidden')) {
+        closeModal(qrModal);
+    } else if (!finalLeaderboardModal.classList.contains('hidden')) {
+        closeFinalLeaderboardModal();
+    }
+});
+
+finalLeaderboardModal.addEventListener('click', (e) => {
+    if (e.target === finalLeaderboardModal) closeFinalLeaderboardModal();
+});
 
 // Attach Podium Control Button Listeners
 const podiumReplayBtn = document.getElementById('podium-replay-btn');
@@ -1193,14 +1327,14 @@ if (closeFinalLeaderboardBtn2) {
 }
 
 socket.on('showGameOver', (finalRanking) => {
+    actionLocked = false;
     showScreen('podium');
     renderPodiumUI(finalRanking);
 });
 
-// Host New Game button
 if (newGameBtn) {
     newGameBtn.addEventListener('click', () => {
-        sessionStorage.removeItem('bb_host_session');
+        clearSavedHostSession();
         window.location.reload();
     });
 }

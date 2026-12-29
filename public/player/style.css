@@ -1,32 +1,42 @@
 * { box-sizing: border-box; }
 
+html {
+    height: 100%;
+}
+
 body {
     font-family: 'Montserrat', sans-serif;
     background-color: #f2f2f2;
     margin: 0;
-    min-height: 100vh;
+    min-height: 100%;
     min-height: 100dvh;
-    min-height: -webkit-fill-available;
     display: flex;
-    justify-content: center;
-    align-items: center;
+    flex-direction: column;
     overflow-x: hidden;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    padding: calc(env(safe-area-inset-top, 0px) + 0.5rem) calc(env(safe-area-inset-right, 0px) + 0.5rem) calc(env(safe-area-inset-bottom, 0px) + 0.5rem) calc(env(safe-area-inset-left, 0px) + 0.5rem);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+[role="button"]:focus-visible {
+    outline: 3px solid #f2ce46;
+    outline-offset: 2px;
 }
 
 /* === TOPBAR & BADGES === */
 .player-topbar {
-    position: fixed;
+    position: sticky;
     top: 0;
-    left: 0;
-    right: 0;
+    width: 100%;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: calc(env(safe-area-inset-top, 0px) + 0.6rem) calc(env(safe-area-inset-right, 0px) + 0.85rem) 0.5rem calc(env(safe-area-inset-left, 0px) + 0.85rem);
+    padding: calc(env(safe-area-inset-top, 0px) + 0.55rem) calc(env(safe-area-inset-right, 0px) + 0.85rem) 0.45rem calc(env(safe-area-inset-left, 0px) + 0.85rem);
+    background: #f2f2f2;
     z-index: 1000;
+    flex-shrink: 0;
 }
 
 .topbar-left {
@@ -223,16 +233,14 @@ body {
 .waiting-screen {
     background-color: #26890c;
     color: white;
-    min-height: 100vh;
-    min-height: 100dvh;
-    min-height: -webkit-fill-available;
-    width: 100vw;
+    flex: 1;
+    width: 100%;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     text-align: center;
-    padding: calc(env(safe-area-inset-top, 0px) + 2rem) 1.25rem calc(env(safe-area-inset-bottom, 0px) + 1.75rem) 1.25rem;
+    padding: 1.5rem calc(env(safe-area-inset-right, 0px) + 1.25rem) calc(env(safe-area-inset-bottom, 0px) + 1.75rem) calc(env(safe-area-inset-left, 0px) + 1.25rem);
     box-sizing: border-box;
     overflow-y: auto;
     transition: background-color 0.4s ease;
@@ -249,6 +257,11 @@ body {
     margin-bottom: 0.75rem;
     animation: popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275);
     flex-shrink: 0;
+}
+
+.waiting-player-avatar:empty,
+.report-player-avatar:empty {
+    display: none;
 }
 
 .waiting-player-avatar svg {
@@ -337,11 +350,10 @@ body {
 
 /* === 3. CONTROLLER SCREEN === */
 .controller-screen {
-    height: 100vh;
-    height: 100dvh;
-    min-height: -webkit-fill-available;
-    width: 100vw;
-    padding: calc(env(safe-area-inset-top, 0px) + 8px) calc(env(safe-area-inset-right, 0px) + 8px) calc(env(safe-area-inset-bottom, 0px) + 8px) calc(env(safe-area-inset-left, 0px) + 8px);
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    padding: 8px calc(env(safe-area-inset-right, 0px) + 8px) calc(env(safe-area-inset-bottom, 0px) + 8px) calc(env(safe-area-inset-left, 0px) + 8px);
     background-color: #f2f2f2;
     display: flex;
     box-sizing: border-box;
@@ -354,7 +366,8 @@ body {
     grid-template-rows: 1fr 1fr;
     gap: 8px;
     width: 100%;
-    height: 100%;
+    min-height: 0;
+    flex: 1;
 }
 
 .ctrl-btn {
@@ -400,22 +413,20 @@ body {
     box-shadow: none;
 }
 
-.color-red { background-color: #eb2754; }
-.color-blue { background-color: #12b2e5; }
+.color-red { background-color: #d61f49; }
+.color-blue { background-color: #0b7fab; }
 .color-yellow { background-color: #f2ce46; color: #1e053a; }
 .color-green { background-color: #26890c; }
 
 /* === 4. END-GAME CELEBRATION & REPORT CARD === */
 .gameover-screen {
-    min-height: 100vh;
-    min-height: 100dvh;
-    min-height: -webkit-fill-available;
-    width: 100vw;
+    flex: 1;
+    width: 100%;
     background: #46178f;
     display: flex;
     justify-content: center;
     align-items: center;
-    padding: calc(env(safe-area-inset-top, 0px) + 1.25rem) 1rem calc(env(safe-area-inset-bottom, 0px) + 1.25rem) 1rem;
+    padding: 1.25rem calc(env(safe-area-inset-right, 0px) + 1rem) calc(env(safe-area-inset-bottom, 0px) + 1.25rem) calc(env(safe-area-inset-left, 0px) + 1rem);
     box-sizing: border-box;
     overflow-y: auto;
 }
@@ -576,11 +587,8 @@ body {
 
 /* Landscape orientation on mobile phones */
 @media (orientation: landscape) and (max-height: 520px) {
-    body {
-        padding: calc(env(safe-area-inset-top, 0px) + 0.25rem) env(safe-area-inset-right, 0px) calc(env(safe-area-inset-bottom, 0px) + 0.25rem) env(safe-area-inset-left, 0px);
-    }
     .controller-screen {
-        padding: calc(env(safe-area-inset-top, 0px) + 4px) calc(env(safe-area-inset-right, 0px) + 8px) calc(env(safe-area-inset-bottom, 0px) + 4px) calc(env(safe-area-inset-left, 0px) + 8px);
+        padding: 4px calc(env(safe-area-inset-right, 0px) + 8px) calc(env(safe-area-inset-bottom, 0px) + 4px) calc(env(safe-area-inset-left, 0px) + 8px);
     }
     .controller-grid {
         gap: 6px;
@@ -634,3 +642,12 @@ body {
 }
 
 .hidden { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

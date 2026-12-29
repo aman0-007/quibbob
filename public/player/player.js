@@ -11,6 +11,7 @@ const waitingSection = document.getElementById('waiting-section');
 const controllerSection = document.getElementById('controller-section');
 const gameoverSection = document.getElementById('gameover-section');
 
+const waitingAvatar = document.getElementById('waiting-avatar');
 const waitingTitle = document.getElementById('waiting-title');
 const waitingSubtitle = document.getElementById('waiting-subtitle');
 const waitingScore = document.getElementById('waiting-score');
@@ -27,6 +28,7 @@ const playerNotification = document.getElementById('player-notification');
 const notificationText = document.getElementById('notification-text');
 
 // Report Card Elements
+const reportPlayerAvatar = document.getElementById('report-player-avatar');
 const reportRankBadge = document.getElementById('report-rank-badge');
 const reportTitle = document.getElementById('report-title');
 const reportScoreVal = document.getElementById('report-score-val');
@@ -39,12 +41,15 @@ const playAgainBtn = document.getElementById('play-again-btn');
 const ctrlButtons = document.querySelectorAll('.ctrl-btn');
 const avatarOptions = document.querySelectorAll('.avatar-option');
 
+const PLAYER_SESSION_KEY = 'zb_player_session';
 let selectedAvatar = document.querySelector('.avatar-option.selected').innerHTML;
 let selectedColor = document.querySelector('.avatar-option.selected').getAttribute('data-color');
 
 let currentPin = '';
 let currentToken = null;
 let hasAnsweredCurrent = false;
+let notificationTimer = null;
+let reconnectBadgeTimer = null;
 
 function escapeHtml(value) {
     return String(value ?? '')
@@ -55,11 +60,45 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
+function safeColor(value) {
+    return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(String(value || '').trim())
+        ? String(value).trim()
+        : '#d61f49';
+}
+
+function renderPlayerAvatars(avatarSvg, color) {
+    const validColor = safeColor(color);
+    if (waitingAvatar) {
+        waitingAvatar.innerHTML = avatarSvg || '';
+        waitingAvatar.style.backgroundColor = validColor;
+    }
+    if (reportPlayerAvatar) {
+        reportPlayerAvatar.innerHTML = avatarSvg || '';
+        reportPlayerAvatar.style.backgroundColor = validColor;
+    }
+}
+
+function getSavedPlayerSession() {
+    try {
+        const raw = sessionStorage.getItem(PLAYER_SESSION_KEY) || sessionStorage.getItem('bb_player_session');
+        return raw ? JSON.parse(raw) : null;
+    } catch {
+        sessionStorage.removeItem(PLAYER_SESSION_KEY);
+        sessionStorage.removeItem('bb_player_session');
+        return null;
+    }
+}
+
+function clearSavedPlayerSession() {
+    sessionStorage.removeItem(PLAYER_SESSION_KEY);
+    sessionStorage.removeItem('bb_player_session');
+}
+
 // === Auto-Fill PIN from Query String ===
 const urlParams = new URLSearchParams(window.location.search);
 const urlPin = urlParams.get('pin');
 if (urlPin) {
-    pinInput.value = urlPin;
+    pinInput.value = urlPin.replace(/\D/g, '').slice(0, 6);
 }
 
 // === Sound Toggle Setup ===
@@ -81,18 +120,35 @@ playerSoundBtn.addEventListener('click', () => {
 });
 
 // Resume AudioContext on first tap
-['click', 'touchstart'].forEach(evt => {
+['click', 'touchstart', 'keydown'].forEach(evt => {
     document.addEventListener(evt, () => {
         if (window.soundEngine) window.soundEngine.init();
     }, { once: true });
 });
 
 function showPlayerNotification(msg, duration = 4000) {
+    if (notificationTimer) clearTimeout(notificationTimer);
     notificationText.innerText = msg;
     playerNotification.classList.remove('hidden');
-    setTimeout(() => {
+    notificationTimer = setTimeout(() => {
         playerNotification.classList.add('hidden');
+        notificationTimer = null;
     }, duration);
+}
+
+function showPlayerReconnectBadge(msg, autoHideMs = 0) {
+    if (reconnectBadgeTimer) {
+        clearTimeout(reconnectBadgeTimer);
+        reconnectBadgeTimer = null;
+    }
+    playerReconnectBadge.innerText = msg;
+    playerReconnectBadge.classList.remove('hidden');
+    if (autoHideMs > 0) {
+        reconnectBadgeTimer = setTimeout(() => {
+            playerReconnectBadge.classList.add('hidden');
+            reconnectBadgeTimer = null;
+        }, autoHideMs);
+    }
 }
 
 // Helper to switch player views
@@ -123,28 +179,48 @@ socket.on('connect', () => {
     pinInput.disabled = false;
     nameInput.disabled = false;
     joinBtn.disabled = false;
+    joinBtn.innerText = 'Enter';
 
-    // Check for saved session in sessionStorage
-    const saved = sessionStorage.getItem('bb_player_session');
-    if (saved) {
-        try {
-            const data = JSON.parse(saved);
-            if (data.pin && data.token) {
-                currentPin = data.pin;
-                currentToken = data.token;
-                playerReconnectBadge.classList.remove('hidden');
-                playerReconnectBadge.innerText = 'Restoring Session...';
-                socket.emit('playerReconnect', { pin: data.pin, token: data.token });
-                return;
-            }
-        } catch (e) {
-            sessionStorage.removeItem('bb_player_session');
+    const saved = getSavedPlayerSession();
+    if (saved && saved.pin && saved.token) {
+        currentPin = saved.pin;
+        currentToken = saved.token;
+        if (saved.avatar) {
+            selectedAvatar = saved.avatar;
+            selectedColor = saved.color || selectedColor;
+            renderPlayerAvatars(saved.avatar, saved.color);
         }
+        showPlayerReconnectBadge('Restoring Session...');
+        socket.emit('playerReconnect', { pin: saved.pin, token: saved.token });
     }
 });
 
-// Join Button
-joinBtn.addEventListener('click', () => {
+socket.on('disconnect', () => {
+    statusText.innerText = 'Disconnected — reconnecting...';
+    statusText.style.color = '#d97706';
+    joinBtn.disabled = true;
+    joinBtn.innerText = 'Enter';
+    showPlayerReconnectBadge('Connection Lost...');
+});
+
+socket.on('connect_error', () => {
+    statusText.innerText = 'Unable to reach server. Retrying...';
+    statusText.style.color = '#d61f49';
+});
+
+socket.on('sessionReplaced', (data) => {
+    clearSavedPlayerSession();
+    currentPin = '';
+    currentToken = null;
+    showPlayerScreen('join');
+    joinBtn.disabled = false;
+    joinBtn.innerText = 'Enter';
+    showPlayerNotification((data && data.message) || 'Session opened in another tab.', 5000);
+});
+
+// Join Submission (click or Enter key)
+function submitJoinGame() {
+    if (joinBtn.disabled) return;
     const pin = pinInput.value.trim();
     const name = nameInput.value.trim();
 
@@ -155,23 +231,36 @@ joinBtn.addEventListener('click', () => {
         socket.emit('playerJoinGame', { pin, name, avatar: selectedAvatar, color: selectedColor });
     } else {
         statusText.innerText = 'Please enter a PIN and Nickname.';
-        statusText.style.color = '#eb2754';
+        statusText.style.color = '#d61f49';
     }
+}
+
+joinBtn.addEventListener('click', submitJoinGame);
+[pinInput, nameInput].forEach(input => {
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            submitJoinGame();
+        }
+    });
 });
 
 // Join Success
 socket.on('joinSuccess', (data) => {
     currentToken = data.token;
     currentPin = data.pin;
+    selectedAvatar = data.avatar || selectedAvatar;
+    selectedColor = data.color || selectedColor;
 
-    sessionStorage.setItem('bb_player_session', JSON.stringify({
+    sessionStorage.setItem(PLAYER_SESSION_KEY, JSON.stringify({
         pin: data.pin,
         token: data.token,
         name: data.name,
-        avatar: data.avatar,
-        color: data.color
+        avatar: selectedAvatar,
+        color: selectedColor
     }));
 
+    renderPlayerAvatars(selectedAvatar, selectedColor);
     showPlayerScreen('waiting');
     waitingSection.style.backgroundColor = '#26890c';
 
@@ -184,15 +273,15 @@ socket.on('joinSuccess', (data) => {
 
 // Join Error
 socket.on('joinError', (data) => {
-    statusText.innerText = data.message;
-    statusText.style.color = '#eb2754';
+    statusText.innerText = (data && data.message) || 'Could not join game.';
+    statusText.style.color = '#d61f49';
     joinBtn.disabled = false;
     joinBtn.innerText = 'Enter';
 });
 
 // Player Kicked by Host
 socket.on('playerKicked', (data) => {
-    sessionStorage.removeItem('bb_player_session');
+    clearSavedPlayerSession();
     currentPin = '';
     currentToken = null;
 
@@ -200,7 +289,7 @@ socket.on('playerKicked', (data) => {
     joinBtn.disabled = false;
     joinBtn.innerText = 'Enter';
 
-    showPlayerNotification(data.message || 'You were kicked from the game by the host.');
+    showPlayerNotification((data && data.message) || 'You were kicked from the game by the host.');
 
     if (window.soundEngine) {
         window.soundEngine.playIncorrect();
@@ -210,12 +299,17 @@ socket.on('playerKicked', (data) => {
 
 // Reconnection Restored
 socket.on('playerStateRestored', (data) => {
-    playerReconnectBadge.innerText = 'Session Restored!';
-    setTimeout(() => playerReconnectBadge.classList.add('hidden'), 3500);
+    showPlayerReconnectBadge('Session Restored!', 3500);
 
     currentPin = data.pin;
     currentToken = data.token;
     hasAnsweredCurrent = data.hasAnswered;
+
+    if (data.player && data.player.avatar) {
+        selectedAvatar = data.player.avatar;
+        selectedColor = data.player.color || selectedColor;
+        renderPlayerAvatars(selectedAvatar, selectedColor);
+    }
 
     if (data.gameState !== 'lobby' && data.gameState !== 'gameOver' && data.questionIndex !== undefined) {
         playerQuestionBadge.classList.remove('hidden');
@@ -228,7 +322,8 @@ socket.on('playerStateRestored', (data) => {
         waitingIcon.innerHTML = `<svg viewBox="0 0 64 64" width="60" height="60" fill="none"><circle cx="32" cy="32" r="28" fill="#FFFFFF" fill-opacity="0.25"/><path d="M20 33L28 41L44 23" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
         waitingTitle.innerText = `You're in, ${data.player.name}!`;
         waitingSubtitle.innerText = 'Waiting for host to start...';
-        waitingScore.innerText = `Score: ${data.player.score}`;
+        waitingScore.innerText = `Score: ${data.player.score.toLocaleString()}`;
+        streakBadge.classList.add('hidden');
     } else if (data.gameState === 'playing') {
         if (data.hasAnswered) {
             showPlayerScreen('waiting');
@@ -236,9 +331,9 @@ socket.on('playerStateRestored', (data) => {
             waitingIcon.innerHTML = `<svg viewBox="0 0 64 64" width="60" height="60" fill="none"><circle cx="32" cy="32" r="28" fill="#FFFFFF" fill-opacity="0.25"/><polygon points="34 8 18 36 30 36 28 56 46 28 34 28 34 8" fill="#FFFFFF"/></svg>`;
             waitingTitle.innerText = 'Answer Sent!';
             waitingSubtitle.innerText = 'Waiting for others...';
-            waitingScore.innerText = `Score: ${data.player.score}`;
+            waitingScore.innerText = `Score: ${data.player.score.toLocaleString()}`;
+            streakBadge.classList.add('hidden');
         } else {
-            // Restore controller with answer texts if provided, or hide for shapes-only mode
             for (let i = 0; i < 4; i++) {
                 const txtSpan = document.getElementById(`ctrl-text-${i}`);
                 if (!txtSpan) continue;
@@ -254,20 +349,27 @@ socket.on('playerStateRestored', (data) => {
         }
     } else if (data.gameState === 'questionResults') {
         showPlayerScreen('waiting');
-        waitingSection.style.backgroundColor = data.color || (data.isCorrect ? '#26890c' : (data.hasAnswered ? '#eb2754' : '#46178f'));
+        waitingSection.style.backgroundColor = data.color || (data.isCorrect ? '#26890c' : (data.hasAnswered ? '#d61f49' : '#46178f'));
         waitingIcon.innerHTML = data.isCorrect
             ? `<svg viewBox="0 0 64 64" width="60" height="60" fill="none"><circle cx="32" cy="32" r="28" fill="#FFFFFF" fill-opacity="0.25"/><path d="M20 33L28 41L44 23" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
             : `<svg viewBox="0 0 64 64" width="60" height="60" fill="none"><circle cx="32" cy="32" r="28" fill="#FFFFFF" fill-opacity="0.25"/><line x1="22" y1="22" x2="42" y2="42" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/><line x1="42" y1="22" x2="22" y2="42" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/></svg>`;
         waitingTitle.innerText = data.message || (data.isCorrect ? 'Correct!' : (data.hasAnswered ? 'Incorrect' : "Time's Up!"));
-        waitingSubtitle.innerText = data.isCorrect ? `+${data.lastPoints} Points!` : 'Better luck next question!';
-        waitingScore.innerText = `Score: ${data.player.score}`;
+        waitingSubtitle.innerText = data.isCorrect ? `+${(data.lastPoints || 0).toLocaleString()} Points!` : 'Better luck next question!';
+        waitingScore.innerText = `Score: ${data.player.score.toLocaleString()}`;
+        if (data.isCorrect && data.player.streak >= 2) {
+            streakBadge.classList.remove('hidden');
+            streakCount.innerText = data.player.streak;
+        } else {
+            streakBadge.classList.add('hidden');
+        }
     } else if (data.gameState === 'scoreboard') {
         showPlayerScreen('waiting');
         waitingSection.style.backgroundColor = '#46178f';
         waitingIcon.innerHTML = `<svg viewBox="0 0 64 64" width="60" height="60" fill="none"><circle cx="32" cy="32" r="28" fill="#FFFFFF" fill-opacity="0.25"/><rect x="18" y="32" width="6" height="16" rx="2" fill="#FFFFFF"/><rect x="29" y="22" width="6" height="26" rx="2" fill="#FFFFFF"/><rect x="40" y="27" width="6" height="21" rx="2" fill="#FFFFFF"/></svg>`;
         waitingTitle.innerText = 'Check the Scoreboard!';
-        waitingSubtitle.innerText = `Your Score: ${data.player.score}`;
+        waitingSubtitle.innerText = `Your Score: ${data.player.score.toLocaleString()}`;
         waitingScore.innerText = '';
+        streakBadge.classList.add('hidden');
     } else if (data.gameState === 'gameOver' && data.report) {
         renderGameOverReport(data.report);
     }
@@ -275,18 +377,37 @@ socket.on('playerStateRestored', (data) => {
 
 // Reconnection Error
 socket.on('playerReconnectError', () => {
+    if (reconnectBadgeTimer) clearTimeout(reconnectBadgeTimer);
     playerReconnectBadge.classList.add('hidden');
-    sessionStorage.removeItem('bb_player_session');
+    clearSavedPlayerSession();
     showPlayerScreen('join');
 });
 
-// Avatar selection
+// Accessible avatar selection
+function selectAvatarOption(option) {
+    avatarOptions.forEach(opt => {
+        opt.classList.remove('selected');
+        opt.setAttribute('aria-pressed', 'false');
+    });
+    option.classList.add('selected');
+    option.setAttribute('aria-pressed', 'true');
+    selectedAvatar = option.innerHTML;
+    selectedColor = option.getAttribute('data-color');
+}
+
 avatarOptions.forEach(option => {
-    option.addEventListener('click', () => {
-        avatarOptions.forEach(opt => opt.classList.remove('selected'));
-        option.classList.add('selected');
-        selectedAvatar = option.innerHTML;
-        selectedColor = option.getAttribute('data-color');
+    const label = option.getAttribute('title') || option.getAttribute('data-avatar') || 'Avatar';
+    option.setAttribute('role', 'button');
+    option.setAttribute('tabindex', '0');
+    option.setAttribute('aria-label', `Select ${label} avatar`);
+    option.setAttribute('aria-pressed', option.classList.contains('selected') ? 'true' : 'false');
+
+    option.addEventListener('click', () => selectAvatarOption(option));
+    option.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            selectAvatarOption(option);
+        }
     });
 });
 
@@ -294,13 +415,11 @@ avatarOptions.forEach(option => {
 socket.on('showController', (data) => {
     hasAnsweredCurrent = false;
 
-    // Update Question progress badge
     if (data && data.questionIndex !== undefined) {
         playerQuestionBadge.classList.remove('hidden');
         playerQuestionBadge.innerText = `Q ${data.questionIndex + 1} / ${data.totalQuestions || 5}`;
     }
 
-    // If answers provided (showAnswersOnDevice setting enabled), populate text inside buttons
     if (data && data.answers && Array.isArray(data.answers)) {
         for (let i = 0; i < 4; i++) {
             const txt = document.getElementById(`ctrl-text-${i}`);
@@ -310,7 +429,6 @@ socket.on('showController', (data) => {
             }
         }
     } else {
-        // Shapes only mode
         for (let i = 0; i < 4; i++) {
             const txt = document.getElementById(`ctrl-text-${i}`);
             if (txt) {
@@ -322,7 +440,6 @@ socket.on('showController', (data) => {
 
     showPlayerScreen('controller');
 
-    // Subtle vibration buzz to alert player that question opened
     if (window.soundEngine) {
         window.soundEngine.triggerHaptic('tap');
     }
@@ -334,9 +451,8 @@ ctrlButtons.forEach(btn => {
         if (hasAnsweredCurrent) return;
         hasAnsweredCurrent = true;
 
-        const index = parseInt(e.currentTarget.getAttribute('data-index'));
+        const index = parseInt(e.currentTarget.getAttribute('data-index'), 10);
 
-        // Play feedback
         if (window.soundEngine) {
             window.soundEngine.playAnswerClick();
             window.soundEngine.triggerHaptic('tap');
@@ -346,7 +462,6 @@ ctrlButtons.forEach(btn => {
     });
 });
 
-// Answer acknowledged by server
 socket.on('answerReceived', () => {
     showPlayerScreen('waiting');
     waitingSection.style.backgroundColor = '#46178f';
@@ -363,7 +478,6 @@ socket.on('answerRejected', (data) => {
     showPlayerNotification((data && data.message) || 'Answer could not be submitted. Please try again.');
 });
 
-// Question Results
 socket.on('questionResult', (data) => {
     showPlayerScreen('waiting');
     waitingSection.style.backgroundColor = data.color;
@@ -378,7 +492,6 @@ socket.on('questionResult', (data) => {
             window.soundEngine.triggerHaptic('correct');
         }
 
-        // Streak badge
         if (data.streak >= 2) {
             streakBadge.classList.remove('hidden');
             streakCount.innerText = data.streak;
@@ -400,7 +513,6 @@ socket.on('questionResult', (data) => {
     waitingScore.innerText = `Total: ${data.score.toLocaleString()} pts`;
 });
 
-// Generic Waiting Screen (Scoreboard / Transitions)
 socket.on('showWaitingScreen', (data) => {
     showPlayerScreen('waiting');
     waitingSection.style.backgroundColor = data.color || '#46178f';
@@ -414,6 +526,7 @@ socket.on('showWaitingScreen', (data) => {
 
 // Game Over Celebration & Report Card for Player
 function renderGameOverReport(report) {
+    renderPlayerAvatars(selectedAvatar, selectedColor);
     showPlayerScreen('gameover');
 
     const { rank, totalPlayers, score, correctCount, totalQuestions, accuracyPct, maxStreak, top3 } = report;
@@ -421,7 +534,6 @@ function renderGameOverReport(report) {
     const rankIconWrap = document.getElementById('report-rank-icon');
     const rankTextWrap = document.getElementById('report-rank-text');
 
-    // Rank Badge and Title
     if (rank === 1) {
         if (rankIconWrap) rankIconWrap.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="#1e053a"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.45 1-1 1H8v4h8v-4h-1c-.55 0-1-.45-1-1v-2.34c3.34-.86 5-3.88 5-6.66V4H5v4c0 2.78 1.66 5.8 5 6.66z"/></svg>`;
         if (rankTextWrap) rankTextWrap.innerText = '1st Place';
@@ -459,7 +571,6 @@ function renderGameOverReport(report) {
         reportStreakVal.innerText = maxStreak;
     }
 
-    // Top 3 Podium Summary
     podiumSummaryList.innerHTML = '';
     if (top3 && Array.isArray(top3)) {
         const medalSVGs = [
@@ -480,7 +591,6 @@ function renderGameOverReport(report) {
         });
     }
 
-    // Audio & Haptic celebration
     if (window.soundEngine) {
         if (rank <= 3) {
             window.soundEngine.playGameOverCelebration();
@@ -493,16 +603,14 @@ function renderGameOverReport(report) {
 
 socket.on('showGameOverPlayer', renderGameOverReport);
 
-// Leave Game
 leaveGameBtn.addEventListener('click', () => {
-    sessionStorage.removeItem('bb_player_session');
+    clearSavedPlayerSession();
     window.location.reload();
 });
 
-// Play Again Button
 if (playAgainBtn) {
     playAgainBtn.addEventListener('click', () => {
-        sessionStorage.removeItem('bb_player_session');
+        clearSavedPlayerSession();
         window.location.reload();
     });
 }

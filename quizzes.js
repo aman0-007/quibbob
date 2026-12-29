@@ -1,4 +1,4 @@
-// Pre-loaded quiz packs for BrainBurst
+// Pre-loaded quiz packs for Zazzbo
 const quizPacks = Object.assign(Object.create(null), {
     general: {
         id: 'general',

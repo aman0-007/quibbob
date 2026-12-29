@@ -60,7 +60,7 @@ function startServer() {
     });
 
     server.listen(PORT, '0.0.0.0', () => {
-        console.log(`BrainBurst server running!`);
+        console.log(`Zazzbo server running!`);
         console.log(`Players join at: http://localhost:${PORT}`);
         console.log(`Host screen at:  http://localhost:${PORT}/host`);
     });

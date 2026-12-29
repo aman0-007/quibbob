@@ -1,18 +1,22 @@
 /**
- * BrainBurst Sound & Haptics Engine
+ * Zazzbo Sound & Haptics Engine
  * Fully synthesized with the Web Audio API - zero external assets, zero latency.
  */
 class SoundEngine {
     constructor() {
         this.ctx = null;
-        this.muted = localStorage.getItem('bb_muted') === 'true';
+        this.muted = localStorage.getItem('zb_muted') === 'true'
+            || (localStorage.getItem('zb_muted') === null && localStorage.getItem('bb_muted') === 'true');
         this.lobbyLoopInterval = null;
         this.questionInterval = null;
-        this.currentStep = 0;
+        this.pendingTimers = [];
+        this.lobbyMusicRequested = false;
+        this.audioUnlocked = false;
         this.masterGain = null;
     }
 
     init() {
+        this.audioUnlocked = true;
         if (!this.ctx) {
             const AudioContextClass = window.AudioContext || window.webkitAudioContext;
             if (AudioContextClass) {
@@ -23,13 +27,33 @@ class SoundEngine {
             }
         }
         if (this.ctx && this.ctx.state === 'suspended') {
-            this.ctx.resume();
+            this.ctx.resume().catch(() => {});
         }
+        if (this.lobbyMusicRequested && !this.lobbyLoopInterval) {
+            this.startLobbyMusic();
+        }
+    }
+
+    scheduleTimer(fn, delayMs) {
+        const id = setTimeout(() => {
+            this.pendingTimers = this.pendingTimers.filter(t => t !== id);
+            fn();
+        }, delayMs);
+        this.pendingTimers.push(id);
+        return id;
+    }
+
+    clearPendingTimers() {
+        this.pendingTimers.forEach(t => clearTimeout(t));
+        this.pendingTimers = [];
     }
 
     toggleMute() {
         this.muted = !this.muted;
-        localStorage.setItem('bb_muted', this.muted);
+        localStorage.setItem('zb_muted', this.muted);
+        if (this.muted) {
+            this.clearPendingTimers();
+        }
         if (this.masterGain && this.ctx) {
             this.masterGain.gain.setValueAtTime(this.muted ? 0 : 0.35, this.ctx.currentTime);
         }
@@ -42,7 +66,7 @@ class SoundEngine {
 
     // Helper: Play a synthetic note
     playTone(freq, type = 'sine', duration = 0.15, gainVal = 0.3, startTime = null) {
-        if (this.muted) return;
+        if (this.muted || !this.audioUnlocked) return;
         this.init();
         if (!this.ctx) return;
 
@@ -63,12 +87,12 @@ class SoundEngine {
         osc.stop(start + duration);
     }
 
-    // 1. Lobby Waiting Music (Upbeat electronic Kahoot-style bouncy loop)
+    // 1. Lobby Waiting Music (Upbeat electronic bouncy loop)
     startLobbyMusic() {
-        if (this.lobbyLoopInterval) return;
-        this.init();
+        this.lobbyMusicRequested = true;
+        if (!this.audioUnlocked || this.lobbyLoopInterval) return;
 
-        const bassline = [130.81, 130.81, 155.56, 174.61, 130.81, 130.81, 196.00, 174.61]; // C3, C3, Eb3, F3, C3, C3, G3, F3
+        const bassline = [130.81, 130.81, 155.56, 174.61, 130.81, 130.81, 196.00, 174.61];
         const melody = [523.25, 0, 659.25, 587.33, 523.25, 0, 783.99, 659.25];
         let step = 0;
 
@@ -76,19 +100,16 @@ class SoundEngine {
             if (this.muted || !this.ctx) return;
             const now = this.ctx.currentTime;
 
-            // Bass synth
             const bassNote = bassline[step % bassline.length];
             if (bassNote > 0) {
                 this.playTone(bassNote, 'sawtooth', 0.18, 0.22, now);
             }
 
-            // High arp
             const leadNote = melody[step % melody.length];
             if (leadNote > 0 && Math.random() > 0.15) {
                 this.playTone(leadNote, 'triangle', 0.14, 0.18, now);
             }
 
-            // Snappy beat click
             if (step % 2 === 0) {
                 this.playPercussion('hat', now);
             }
@@ -99,10 +120,11 @@ class SoundEngine {
             step++;
         };
 
-        this.lobbyLoopInterval = setInterval(loop, 240); // ~125 BPM 8th notes
+        this.lobbyLoopInterval = setInterval(loop, 240);
     }
 
     stopLobbyMusic() {
+        this.lobbyMusicRequested = false;
         if (this.lobbyLoopInterval) {
             clearInterval(this.lobbyLoopInterval);
             this.lobbyLoopInterval = null;
@@ -113,15 +135,14 @@ class SoundEngine {
     startCountdownMusic() {
         this.stopCountdownMusic();
         this.stopLobbyMusic();
-        this.init();
+        if (!this.audioUnlocked) return;
 
         let pulse = 0;
         this.questionInterval = setInterval(() => {
             if (this.muted || !this.ctx) return;
             const now = this.ctx.currentTime;
-            
-            // Alternating tension bass pulse
-            const tensionFreq = (pulse % 2 === 0) ? 146.83 : 164.81; // D3 / E3
+
+            const tensionFreq = (pulse % 2 === 0) ? 146.83 : 164.81;
             this.playTone(tensionFreq, 'square', 0.15, 0.12, now);
             this.playPercussion('tick', now);
             pulse++;
@@ -130,13 +151,10 @@ class SoundEngine {
 
     // Called every second by timer: speeds up tension when time <= 5
     updateTimerTick(timeRemaining) {
-        if (this.muted) return;
-        this.init();
-        if (!this.ctx) return;
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
 
         const now = this.ctx.currentTime;
         if (timeRemaining <= 5 && timeRemaining > 0) {
-            // Intense fast double tick
             this.playTone(880 + (5 - timeRemaining) * 80, 'sine', 0.08, 0.35, now);
             this.playTone(1100 + (5 - timeRemaining) * 80, 'triangle', 0.06, 0.25, now + 0.1);
             this.triggerHaptic('tick');
@@ -165,12 +183,11 @@ class SoundEngine {
 
     // 4. Correct Answer Stinger (Triumphant ascending fanfare)
     playCorrect() {
-        this.init();
         this.triggerHaptic('correct');
-        if (this.muted || !this.ctx) return;
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
 
         const now = this.ctx.currentTime;
-        const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+        const notes = [523.25, 659.25, 783.99, 1046.50];
         notes.forEach((freq, idx) => {
             this.playTone(freq, 'triangle', 0.22, 0.35, now + idx * 0.08);
             this.playTone(freq * 1.5, 'sine', 0.15, 0.15, now + idx * 0.08);
@@ -179,19 +196,17 @@ class SoundEngine {
 
     // 5. Incorrect Answer Stinger (Dissonant descending buzz)
     playIncorrect() {
-        this.init();
         this.triggerHaptic('incorrect');
-        if (this.muted || !this.ctx) return;
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
 
         const now = this.ctx.currentTime;
         this.playTone(220, 'sawtooth', 0.3, 0.35, now);
-        this.playTone(207.65, 'sawtooth', 0.35, 0.35, now + 0.15); // G#3 (clash)
+        this.playTone(207.65, 'sawtooth', 0.35, 0.35, now + 0.15);
     }
 
     // 6. Time Up Sound
     playTimesUp() {
-        this.init();
-        if (this.muted || !this.ctx) return;
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
 
         const now = this.ctx.currentTime;
         this.playTone(330, 'sawtooth', 0.4, 0.3, now);
@@ -200,16 +215,14 @@ class SoundEngine {
 
     // 7. Scoreboard Fanfare (Drumroll into brass fanfare)
     playScoreboardFanfare() {
-        this.init();
-        if (this.muted || !this.ctx) return;
+        this.clearPendingTimers();
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
 
         const now = this.ctx.currentTime;
-        // Mini roll
         for (let i = 0; i < 8; i++) {
             this.playPercussion('snare', now + i * 0.05);
         }
-        // Fanfare chord
-        setTimeout(() => {
+        this.scheduleTimer(() => {
             if (this.muted || !this.ctx) return;
             const t = this.ctx.currentTime;
             this.playTone(440, 'sawtooth', 0.5, 0.25, t);
@@ -224,10 +237,9 @@ class SoundEngine {
         this.playChampionFanfare();
     }
 
-    // Authentic Kahoot Podium Audio Suite
+    // Podium Audio Suite
     playPodiumDrumroll(durationSec = 1.4) {
-        this.init();
-        if (this.muted || !this.ctx) return;
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
         const now = this.ctx.currentTime;
         const steps = Math.floor(durationSec * 22);
         for (let i = 0; i < steps; i++) {
@@ -248,11 +260,9 @@ class SoundEngine {
     }
 
     playPillarLand() {
-        this.init();
-        if (this.muted || !this.ctx) return;
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
         const now = this.ctx.currentTime;
 
-        // Punchy thud
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = 'sine';
@@ -265,15 +275,12 @@ class SoundEngine {
         osc.start(now);
         osc.stop(now + 0.3);
 
-        // Snap clap
         this.playPercussion('snare', now);
     }
 
     playMedalChime(tier = 3) {
-        this.init();
-        if (this.muted || !this.ctx) return;
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
         const now = this.ctx.currentTime;
-        // Chime frequencies based on podium tier
         const freqs = tier === 1 ? [523.25, 659.25, 783.99, 1046.50] :
                       tier === 2 ? [440.00, 554.37, 659.25, 880.00] :
                                    [392.00, 493.88, 587.33, 783.99];
@@ -294,20 +301,19 @@ class SoundEngine {
     }
 
     playChampionFanfare() {
-        this.init();
-        if (this.muted || !this.ctx) return;
+        this.clearPendingTimers();
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
         const now = this.ctx.currentTime;
 
-        // Big fanfare melody in C major
         const notes = [
-            { f: 523.25, d: 0.14 }, // C5
-            { f: 523.25, d: 0.14 }, // C5
-            { f: 523.25, d: 0.14 }, // C5
-            { f: 659.25, d: 0.28 }, // E5
-            { f: 783.99, d: 0.22 }, // G5
-            { f: 659.25, d: 0.16 }, // E5
-            { f: 783.99, d: 0.22 }, // G5
-            { f: 1046.5, d: 0.95 }  // C6 (Triumphant hold!)
+            { f: 523.25, d: 0.14 },
+            { f: 523.25, d: 0.14 },
+            { f: 523.25, d: 0.14 },
+            { f: 659.25, d: 0.28 },
+            { f: 783.99, d: 0.22 },
+            { f: 659.25, d: 0.16 },
+            { f: 783.99, d: 0.22 },
+            { f: 1046.5, d: 0.95 }
         ];
 
         let offset = 0;
@@ -319,15 +325,13 @@ class SoundEngine {
             offset += n.d * (idx === notes.length - 1 ? 1 : 0.88);
         });
 
-        // Add cheering applause
-        setTimeout(() => {
+        this.scheduleTimer(() => {
             this.playCrowdApplause();
         }, 300);
     }
 
     playCrowdApplause(durationSec = 2.5) {
-        this.init();
-        if (this.muted || !this.ctx) return;
+        if (this.muted || !this.audioUnlocked || !this.ctx) return;
         const now = this.ctx.currentTime;
         const claps = Math.floor(durationSec * 25);
         for (let i = 0; i < claps; i++) {
@@ -389,6 +393,7 @@ class SoundEngine {
     // Haptic Feedback API for mobile players
     triggerHaptic(type) {
         if (!('vibrate' in navigator)) return;
+        if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
         try {
             if (type === 'tap') navigator.vibrate(30);
             else if (type === 'correct') navigator.vibrate([60, 40, 120]);
@@ -400,5 +405,4 @@ class SoundEngine {
     }
 }
 
-// Attach to window
 window.soundEngine = new SoundEngine();

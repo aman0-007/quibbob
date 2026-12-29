@@ -1,5 +1,5 @@
 /**
- * BrainBurst Confetti Celebration Engine
+ * Zazzbo Confetti Celebration Engine
  * Pure Canvas particle system without external dependencies
  */
 class ConfettiEngine {
@@ -8,13 +8,15 @@ class ConfettiEngine {
         this.ctx = null;
         this.particles = [];
         this.animId = null;
-        this.colors = ['#eb2754', '#12b2e5', '#f2ce46', '#26890c', '#e91e63', '#9c27b0', '#ffffff'];
+        this.burstTimers = [];
+        this.colors = ['#eb2754', '#0b7fab', '#f2ce46', '#26890c', '#e91e63', '#9c27b0', '#ffffff'];
     }
 
     init() {
         if (!this.canvas) {
             this.canvas = document.createElement('canvas');
             this.canvas.id = 'confetti-canvas';
+            this.canvas.setAttribute('aria-hidden', 'true');
             this.canvas.style.position = 'fixed';
             this.canvas.style.top = '0';
             this.canvas.style.left = '0';
@@ -38,16 +40,24 @@ class ConfettiEngine {
     }
 
     launch(durationMs = 4000) {
-        this.launchKahootCannons(durationMs);
+        this.launchCannons(durationMs);
     }
 
     launchKahootCannons(durationMs = 7000) {
+        this.launchCannons(durationMs);
+    }
+
+    launchCannons(durationMs = 7000) {
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            return;
+        }
+
         this.init();
         this.resize();
         this.stop();
 
         this.particles = [];
-        const colors = ['#eb2754', '#12b2e5', '#f2ce46', '#26890c', '#e91e63', '#9c27b0', '#ffffff', '#ffd700'];
+        const colors = ['#d61f49', '#0b7fab', '#f2ce46', '#26890c', '#e91e63', '#9c27b0', '#ffffff', '#ffd700'];
 
         const spawnBurst = (isLeft) => {
             const originX = isLeft ? window.innerWidth * 0.12 : window.innerWidth * 0.88;
@@ -55,7 +65,6 @@ class ConfettiEngine {
             const count = 90;
 
             for (let i = 0; i < count; i++) {
-                // Angle towards center: Left fires 50-80 deg, Right fires 100-130 deg
                 const baseAngle = isLeft ? (-65 + (Math.random() - 0.5) * 35) : (-115 + (Math.random() - 0.5) * 35);
                 const rad = (baseAngle * Math.PI) / 180;
                 const speed = 16 + Math.random() * 18;
@@ -84,10 +93,10 @@ class ConfettiEngine {
         spawnBurst(true);
         spawnBurst(false);
 
-        // Secondary cannon waves at 1.2s and 2.4s for prolonged celebration
-        setTimeout(() => { spawnBurst(true); }, 1200);
-        setTimeout(() => { spawnBurst(false); }, 1600);
-        setTimeout(() => { spawnBurst(true); spawnBurst(false); }, 2800);
+        // Secondary cannon waves (tracked so stop() cancels them cleanly)
+        this.burstTimers.push(setTimeout(() => { spawnBurst(true); }, 1200));
+        this.burstTimers.push(setTimeout(() => { spawnBurst(false); }, 1600));
+        this.burstTimers.push(setTimeout(() => { spawnBurst(true); spawnBurst(false); }, 2800));
 
         const startTime = Date.now();
         const render = () => {
@@ -145,6 +154,10 @@ class ConfettiEngine {
     }
 
     stop() {
+        this.burstTimers.forEach(t => clearTimeout(t));
+        this.burstTimers = [];
+        this.particles = [];
+
         if (this.animId) {
             cancelAnimationFrame(this.animId);
             this.animId = null;

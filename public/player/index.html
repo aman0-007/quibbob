@@ -3,10 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>BrainBurst</title>
-    <meta name="description" content="Real-time multiplayer trivia player buzzer and interactive controller">
-    <meta property="og:title" content="BrainBurst">
-    <meta property="og:description" content="Real-time multiplayer trivia player buzzer and interactive controller">
+    <title>Zazzbo</title>
+    <meta name="description" content="Real-time multiplayer trivia player buzzer and interactive controller for Zazzbo">
+    <meta property="og:title" content="Zazzbo">
+    <meta property="og:description" content="Real-time multiplayer trivia player buzzer and interactive controller for Zazzbo">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2346178f'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23f2ce46' font-family='Arial,sans-serif' font-weight='900' font-size='40'%3EZ%3C/text%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="style.css">
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800;900&display=swap" rel="stylesheet">
 </head>
@@ -14,10 +17,10 @@
     <!-- Player Top Bar -->
     <div class="player-topbar">
         <div class="topbar-left">
-            <span id="player-reconnect-badge" class="player-badge hidden">Restoring Session...</span>
-            <span id="player-question-badge" class="player-badge hidden">Q 1/5</span>
+            <span id="player-reconnect-badge" class="player-badge hidden" aria-live="polite">Restoring Session...</span>
+            <span id="player-question-badge" class="player-badge hidden">Q 1 / 5</span>
         </div>
-        <button id="player-sound-btn" class="player-sound-toggle" title="Toggle Sound">
+        <button id="player-sound-btn" class="player-sound-toggle" type="button" title="Toggle Sound" aria-label="Toggle Sound">
             <span id="player-sound-icon" class="icon-wrap">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
             </span>
@@ -25,17 +28,17 @@
     </div>
 
     <!-- Notification / Kicked Banner -->
-    <div id="player-notification" class="player-notification hidden">
+    <div id="player-notification" class="player-notification hidden" role="alert" aria-live="assertive">
         <span id="notification-text">Notification message</span>
     </div>
 
     <!-- 1. Join Form -->
     <div id="join-section" class="card">
-        <h1 class="logo">BrainBurst</h1>
+        <h1 class="logo">Zazzbo</h1>
         
         <div class="input-group">
-            <input type="number" id="pin-input" placeholder="Game PIN" class="fat-input" disabled>
-            <input type="text" id="name-input" placeholder="Nickname" class="fat-input" disabled>
+            <input type="text" id="pin-input" placeholder="Game PIN" class="fat-input" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="Game PIN" disabled>
+            <input type="text" id="name-input" placeholder="Nickname" class="fat-input" maxlength="24" autocomplete="nickname" aria-label="Nickname" disabled>
         </div>
 
         <!-- 24 Kahoot-Style Cartoon Character Avatars -->
@@ -426,7 +429,7 @@
                 </div>
 
                 <!-- 21. Ninja (Shadow Shinobi) -->
-                <div class="avatar-option" data-avatar="ninja" data-color="#1e1b4b" style="background-color: #1e1b4b;" title="Shadow Ninja">
+                <div class="avatar-option" data-avatar="shadowninja" data-color="#1e1b4b" style="background-color: #1e1b4b;" title="Shadow Ninja">
                     <svg viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <!-- Headband Ribbons -->
                         <path d="M74 38C84 34 88 44 94 42" stroke="#EF4444" stroke-width="4.5" stroke-linecap="round"/>
@@ -530,8 +533,8 @@
             </div>
         </div>
         
-        <button id="join-btn" class="fat-btn" disabled>Enter</button>
-        <p id="connection-status" class="status-text">Connecting to Server...</p>
+        <button id="join-btn" class="fat-btn" type="button" disabled>Enter</button>
+        <p id="connection-status" class="status-text" aria-live="polite">Connecting to Server...</p>
         <p style="margin-top: 1.25rem; font-size: 0.95rem; font-weight: 600;">Hosting a game? <a href="/host" style="color: #46178f; text-decoration: underline;">Open Host Screen</a></p>
     </div>
 
@@ -548,7 +551,7 @@
             <span id="streak-count">0</span> Streak
         </div>
         <h3 id="waiting-score" style="margin-top: 1.25rem; font-size: 1.8rem;"></h3>
-        <button id="leave-game-btn" class="leave-btn">Leave Game</button>
+        <button id="leave-game-btn" class="leave-btn" type="button">Leave Game</button>
     </div>
 
     <!-- 3. Game Controller Screen -->
