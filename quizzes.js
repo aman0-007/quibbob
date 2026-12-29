@@ -1,5 +1,5 @@
 // Pre-loaded quiz packs for BrainBurst
-const quizPacks = {
+const quizPacks = Object.assign(Object.create(null), {
     general: {
         id: 'general',
         title: 'General Knowledge & Trivia',
@@ -128,6 +128,6 @@ const quizPacks = {
             }
         ]
     }
-};
+});
 
 module.exports = { quizPacks };

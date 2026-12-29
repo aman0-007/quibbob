@@ -46,6 +46,15 @@ let currentPin = '';
 let currentToken = null;
 let hasAnsweredCurrent = false;
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 // === Auto-Fill PIN from Query String ===
 const urlParams = new URLSearchParams(window.location.search);
 const urlPin = urlParams.get('pin');
@@ -208,6 +217,11 @@ socket.on('playerStateRestored', (data) => {
     currentToken = data.token;
     hasAnsweredCurrent = data.hasAnswered;
 
+    if (data.gameState !== 'lobby' && data.gameState !== 'gameOver' && data.questionIndex !== undefined) {
+        playerQuestionBadge.classList.remove('hidden');
+        playerQuestionBadge.innerText = `Q ${data.questionIndex + 1} / ${data.totalQuestions || 5}`;
+    }
+
     if (data.gameState === 'lobby') {
         showPlayerScreen('waiting');
         waitingSection.style.backgroundColor = '#26890c';
@@ -224,22 +238,27 @@ socket.on('playerStateRestored', (data) => {
             waitingSubtitle.innerText = 'Waiting for others...';
             waitingScore.innerText = `Score: ${data.player.score}`;
         } else {
-            // Restore controller with answer texts if provided
-            if (data.answerLabels) {
-                for (let i = 0; i < 4; i++) {
-                    const txtSpan = document.getElementById(`ctrl-text-${i}`);
-                    if (txtSpan) txtSpan.innerText = data.answerLabels[i] || '';
+            // Restore controller with answer texts if provided, or hide for shapes-only mode
+            for (let i = 0; i < 4; i++) {
+                const txtSpan = document.getElementById(`ctrl-text-${i}`);
+                if (!txtSpan) continue;
+                if (data.answerLabels && Array.isArray(data.answerLabels)) {
+                    txtSpan.innerText = data.answerLabels[i] || '';
+                    txtSpan.classList.remove('hidden');
+                } else {
+                    txtSpan.innerText = '';
+                    txtSpan.classList.add('hidden');
                 }
             }
             showPlayerScreen('controller');
         }
     } else if (data.gameState === 'questionResults') {
         showPlayerScreen('waiting');
-        waitingSection.style.backgroundColor = data.isCorrect ? '#26890c' : '#eb2754';
+        waitingSection.style.backgroundColor = data.color || (data.isCorrect ? '#26890c' : (data.hasAnswered ? '#eb2754' : '#46178f'));
         waitingIcon.innerHTML = data.isCorrect
             ? `<svg viewBox="0 0 64 64" width="60" height="60" fill="none"><circle cx="32" cy="32" r="28" fill="#FFFFFF" fill-opacity="0.25"/><path d="M20 33L28 41L44 23" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
             : `<svg viewBox="0 0 64 64" width="60" height="60" fill="none"><circle cx="32" cy="32" r="28" fill="#FFFFFF" fill-opacity="0.25"/><line x1="22" y1="22" x2="42" y2="42" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/><line x1="42" y1="22" x2="22" y2="42" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/></svg>`;
-        waitingTitle.innerText = data.isCorrect ? 'Correct!' : 'Incorrect';
+        waitingTitle.innerText = data.message || (data.isCorrect ? 'Correct!' : (data.hasAnswered ? 'Incorrect' : "Time's Up!"));
         waitingSubtitle.innerText = data.isCorrect ? `+${data.lastPoints} Points!` : 'Better luck next question!';
         waitingScore.innerText = `Score: ${data.player.score}`;
     } else if (data.gameState === 'scoreboard') {
@@ -249,6 +268,8 @@ socket.on('playerStateRestored', (data) => {
         waitingTitle.innerText = 'Check the Scoreboard!';
         waitingSubtitle.innerText = `Your Score: ${data.player.score}`;
         waitingScore.innerText = '';
+    } else if (data.gameState === 'gameOver' && data.report) {
+        renderGameOverReport(data.report);
     }
 });
 
@@ -337,6 +358,11 @@ socket.on('answerReceived', () => {
     streakBadge.classList.add('hidden');
 });
 
+socket.on('answerRejected', (data) => {
+    hasAnsweredCurrent = false;
+    showPlayerNotification((data && data.message) || 'Answer could not be submitted. Please try again.');
+});
+
 // Question Results
 socket.on('questionResult', (data) => {
     showPlayerScreen('waiting');
@@ -387,7 +413,7 @@ socket.on('showWaitingScreen', (data) => {
 });
 
 // Game Over Celebration & Report Card for Player
-socket.on('showGameOverPlayer', (report) => {
+function renderGameOverReport(report) {
     showPlayerScreen('gameover');
 
     const { rank, totalPlayers, score, correctCount, totalQuestions, accuracyPct, maxStreak, top3 } = report;
@@ -443,10 +469,11 @@ socket.on('showGameOverPlayer', (report) => {
         ];
 
         top3.forEach((tp, i) => {
+            const displayRank = tp.rank || (i + 1);
             const row = document.createElement('div');
             row.className = 'podium-summary-row';
             row.innerHTML = `
-                <span style="display: inline-flex; align-items: center;">${medalSVGs[i] || `#${i + 1} `} <span>${tp.name}</span></span>
+                <span style="display: inline-flex; align-items: center;">${medalSVGs[displayRank - 1] || `#${displayRank} `} <span>${escapeHtml(tp.name)}</span></span>
                 <span style="color: #46178f; font-weight: 800;">${tp.score.toLocaleString()} pts</span>
             `;
             podiumSummaryList.appendChild(row);
@@ -462,7 +489,9 @@ socket.on('showGameOverPlayer', (report) => {
             window.soundEngine.playScoreboardFanfare();
         }
     }
-});
+}
+
+socket.on('showGameOverPlayer', renderGameOverReport);
 
 // Leave Game
 leaveGameBtn.addEventListener('click', () => {

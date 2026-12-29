@@ -88,6 +88,21 @@ let currentSettings = {
     showAnswersOnDevice: true
 };
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function safeColor(value) {
+    return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(String(value || '').trim())
+        ? String(value).trim()
+        : '#eb2754';
+}
+
 // === Sound Toggle Setup ===
 function updateSoundButton() {
     if (window.soundEngine && window.soundEngine.isMuted()) {
@@ -244,16 +259,18 @@ socket.on('hostStateRestored', (data) => {
         if (window.soundEngine) window.soundEngine.startLobbyMusic();
     } else if (data.state === 'playing') {
         showScreen('game');
-        renderQuestionUI(data.question, data.currentQuestion, data.totalQuestions);
+        renderQuestionUI({ ...data.question, totalTime: data.totalTime, totalPlayers: data.totalPlayers }, data.currentQuestion, data.totalQuestions);
         timerDisplay.innerText = data.timeRemaining;
         answersReceivedDisplay.innerText = data.answersCount;
-        totalAnswersNeededDisplay.innerText = allPlayers.filter(p => p.connected).length;
+        totalAnswersNeededDisplay.innerText = data.totalPlayers ?? allPlayers.filter(p => p.connected).length;
         if (data.timeRemaining <= 5) timerDisplay.classList.add('hurry-up');
         if (window.soundEngine) window.soundEngine.startCountdownMusic();
     } else if (data.state === 'questionResults') {
         showScreen('game');
-        renderQuestionUI(data.question, data.currentQuestion, data.totalQuestions);
-        if (data.question && data.question.correct !== undefined) {
+        renderQuestionUI({ ...data.question, totalTime: data.totalTime, totalPlayers: data.totalPlayers }, data.currentQuestion, data.totalQuestions);
+        if (data.analytics) {
+            highlightCorrectAnswer(data.analytics);
+        } else if (data.question && data.question.correct !== undefined) {
             highlightCorrectAnswer(data.question.correct);
         }
         nextBtn.classList.remove('hidden');
@@ -262,7 +279,7 @@ socket.on('hostStateRestored', (data) => {
         renderScoreboardUI(data.topPlayers, data.isFinal);
     } else if (data.state === 'gameOver') {
         showScreen('podium');
-        renderPodiumUI(data.topPlayers);
+        renderPodiumUI(data.finalRanking || data.topPlayers);
     }
 });
 
@@ -393,6 +410,11 @@ socket.on('quizUpdated', (data) => {
     quizPackSelect.value = data.quizId;
 });
 
+socket.on('quizError', (data) => {
+    alert((data && data.message) || 'Could not update quiz.');
+    quizPackSelect.value = currentQuiz.quizId || currentQuiz.id || 'general';
+});
+
 openQuizBuilderBtn.addEventListener('click', () => {
     openQuizBuilder();
 });
@@ -420,7 +442,7 @@ function renderDraftQuestionsList() {
         const item = document.createElement('div');
         item.className = 'builder-q-item';
         item.innerHTML = `
-            <span class="builder-q-title"><strong>${idx + 1}.</strong> ${q.text}</span>
+            <span class="builder-q-title"><strong>${idx + 1}.</strong> ${escapeHtml(q.text)}</span>
             <div class="builder-q-actions">
                 <button class="action-icon-btn edit-q-btn" data-idx="${idx}" title="Edit question">
                     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
@@ -587,22 +609,25 @@ saveQuizBtn.addEventListener('click', () => {
 
 // === Lobby Players & Kick Player Feature ===
 function addPlayerToLobbyUI(player) {
-    let li = document.getElementById(`player-node-${player.token || player.id}`);
+    const key = player.publicId || player.id;
+    let li = document.getElementById(`player-node-${key}`);
     if (!li) {
         li = document.createElement('li');
-        li.id = `player-node-${player.token || player.id}`;
+        li.id = `player-node-${key}`;
         li.className = 'player-chip';
         playerList.appendChild(li);
     }
 
-    li.style.borderColor = player.color || '#eb2754';
+    const color = safeColor(player.color);
+    const safeName = escapeHtml(player.name);
+    li.style.borderColor = color;
     li.style.opacity = player.connected === false ? '0.5' : '1';
     li.innerHTML = `
-        <div class="host-avatar" style="background-color: ${player.color}">
+        <div class="host-avatar" style="background-color: ${color}">
             ${player.avatar}
         </div>
-        <span>${player.name}${player.connected === false ? ' (offline)' : ''}</span>
-        <button class="kick-btn" data-token="${player.token}" data-id="${player.id}" title="Kick ${player.name} from lobby">
+        <span>${safeName}${player.connected === false ? ' (offline)' : ''}</span>
+        <button class="kick-btn" data-public-id="${escapeHtml(player.publicId || '')}" data-id="${escapeHtml(player.id)}" title="Kick ${safeName} from lobby">
             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
     `;
@@ -616,7 +641,7 @@ function addPlayerToLobbyUI(player) {
             socket.emit('hostKickPlayer', {
                 pin: currentPin,
                 playerId: player.id,
-                token: player.token
+                publicId: player.publicId
             });
         }
     });
@@ -641,16 +666,17 @@ socket.on('playerJoined', (player) => {
 
 // Player kicked acknowledgment
 socket.on('playerKickedSuccess', (data) => {
-    allPlayers = data.remainingPlayers || allPlayers.filter(p => p.token !== data.kickedToken && p.id !== data.kickedPlayerId);
-    const node = document.getElementById(`player-node-${data.kickedToken}`) || document.getElementById(`player-node-${data.kickedPlayerId}`);
+    allPlayers = data.remainingPlayers || allPlayers.filter(p => p.publicId !== data.kickedPublicId && p.id !== data.kickedPlayerId);
+    const node = document.getElementById(`player-node-${data.kickedPublicId}`) || document.getElementById(`player-node-${data.kickedPlayerId}`);
     if (node) node.remove();
     updatePlayerCountUI();
 });
 
 // Player connection update (disconnect / reconnect)
 socket.on('playerConnectionUpdate', (data) => {
-    const p = allPlayers.find(pl => pl.token === data.token || pl.id === data.id);
+    const p = allPlayers.find(pl => (data.publicId && pl.publicId === data.publicId) || pl.id === data.id);
     if (p) {
+        p.id = data.id;
         p.connected = data.connected;
         addPlayerToLobbyUI(p);
         updatePlayerCountUI();
@@ -774,7 +800,7 @@ function highlightCorrectAnswer(analyticsData) {
         if (fastestResponder) {
             fastestStat.innerHTML = `
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" class="inline-svg"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" fill="currentColor"/></svg>
-                <span>Fastest: <strong>${fastestResponder.name}</strong> (${fastestResponder.timeSec}s)</span>
+                <span>Fastest: <strong>${escapeHtml(fastestResponder.name)}</strong> (${escapeHtml(fastestResponder.timeSec)}s)</span>
             `;
         } else {
             fastestStat.innerHTML = `
@@ -824,19 +850,21 @@ function renderScoreboardUI(topPlayers, isFinal) {
     ];
 
     topPlayers.forEach((p, index) => {
+        const displayRank = p.rank || (index + 1);
+        const color = safeColor(p.color);
         const li = document.createElement('li');
         li.className = 'rank-item';
         li.style.animationDelay = `${index * 0.12}s`;
-        li.style.borderColor = p.color || '#eb2754';
+        li.style.borderColor = color;
         li.style.justifyContent = 'space-between';
 
-        const rankIconHtml = rankSVGs[index] || `<span style="font-weight: 900; font-size: 1.1rem; color: #555;">#${index + 1}</span>`;
+        const rankIconHtml = rankSVGs[displayRank - 1] || `<span style="font-weight: 900; font-size: 1.1rem; color: #555;">#${displayRank}</span>`;
 
         li.innerHTML = `
             <div class="rank-item-user">
                 <span class="rank-badge">${rankIconHtml}</span>
-                <div class="host-avatar" style="background-color: ${p.color}">${p.avatar}</div>
-                <span class="rank-user-name">${p.name}</span>
+                <div class="host-avatar" style="background-color: ${color}">${p.avatar}</div>
+                <span class="rank-user-name">${escapeHtml(p.name)}</span>
             </div>
             <span class="rank-score-val">${p.score.toLocaleString()} pts</span>
         `;
@@ -929,14 +957,14 @@ function renderPodiumUI(finalRanking) {
                         </svg>
                     </div>
                 </div>
-                <div class="podium-avatar-card" style="background-color: ${second.color}">${second.avatar}</div>
-                <span class="podium-user-name" title="${second.name}">${second.name}</span>
+                <div class="podium-avatar-card" style="background-color: ${safeColor(second.color)}">${second.avatar}</div>
+                <span class="podium-user-name" title="${escapeHtml(second.name)}">${escapeHtml(second.name)}</span>
                 <span class="podium-score-pill">${second.score.toLocaleString()} pts</span>
             </div>
             <div class="podium-3d-block">
                 <div class="block-top-face"></div>
                 <div class="block-front-face">
-                    <span class="block-rank-number">2</span>
+                    <span class="block-rank-number">${second.rank || 2}</span>
                 </div>
                 <div class="block-floor-shadow"></div>
             </div>
@@ -961,14 +989,14 @@ function renderPodiumUI(finalRanking) {
                         <circle cx="21" cy="17" r="1.5" fill="#ffffff"/>
                     </svg>
                 </div>
-                <div class="podium-avatar-card" style="background-color: ${first.color};">${first.avatar}</div>
-                <span class="podium-user-name" title="${first.name}">${first.name}</span>
+                <div class="podium-avatar-card" style="background-color: ${safeColor(first.color)};">${first.avatar}</div>
+                <span class="podium-user-name" title="${escapeHtml(first.name)}">${escapeHtml(first.name)}</span>
                 <span class="podium-score-pill">${first.score.toLocaleString()} pts</span>
             </div>
             <div class="podium-3d-block">
                 <div class="block-top-face"></div>
                 <div class="block-front-face">
-                    <span class="block-rank-number">1</span>
+                    <span class="block-rank-number">${first.rank || 1}</span>
                 </div>
                 <div class="block-floor-shadow"></div>
             </div>
@@ -996,14 +1024,14 @@ function renderPodiumUI(finalRanking) {
                         </svg>
                     </div>
                 </div>
-                <div class="podium-avatar-card" style="background-color: ${third.color}">${third.avatar}</div>
-                <span class="podium-user-name" title="${third.name}">${third.name}</span>
+                <div class="podium-avatar-card" style="background-color: ${safeColor(third.color)}">${third.avatar}</div>
+                <span class="podium-user-name" title="${escapeHtml(third.name)}">${escapeHtml(third.name)}</span>
                 <span class="podium-score-pill">${third.score.toLocaleString()} pts</span>
             </div>
             <div class="podium-3d-block">
                 <div class="block-top-face"></div>
                 <div class="block-front-face">
-                    <span class="block-rank-number">3</span>
+                    <span class="block-rank-number">${third.rank || 3}</span>
                 </div>
                 <div class="block-floor-shadow"></div>
             </div>
@@ -1018,9 +1046,9 @@ function renderPodiumUI(finalRanking) {
             const card = document.createElement('div');
             card.className = 'runner-up-card';
             card.innerHTML = `
-                <span style="font-weight: 800; font-size: 1.05rem; color: #f2ce46;">#${idx + 4}</span>
-                <div class="host-avatar" style="background-color: ${p.color}; width: 34px; height: 34px;">${p.avatar}</div>
-                <span style="font-weight: 800; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${p.name}</span>
+                <span style="font-weight: 800; font-size: 1.05rem; color: #f2ce46;">#${p.rank || (idx + 4)}</span>
+                <div class="host-avatar" style="background-color: ${safeColor(p.color)}; width: 34px; height: 34px;">${p.avatar}</div>
+                <span style="font-weight: 800; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(p.name)}</span>
                 <span style="opacity: 0.85; font-weight: 700;">${p.score.toLocaleString()} pts</span>
             `;
             runnerUpsList.appendChild(card);
@@ -1110,7 +1138,7 @@ function openFinalLeaderboardModal() {
         list.innerHTML = '<div style="text-align: center; color: #888; padding: 2rem;">No players participated in this game.</div>';
     } else {
         lastPodiumRanking.forEach((p, idx) => {
-            const rank = idx + 1;
+            const rank = p.rank || (idx + 1);
             const row = document.createElement('div');
             row.className = 'final-standings-row';
 
@@ -1122,8 +1150,8 @@ function openFinalLeaderboardModal() {
             row.innerHTML = `
                 <div class="final-standings-left">
                     <div class="final-rank-badge ${badgeClass}">${rank}</div>
-                    <div class="host-avatar" style="background-color: ${p.color}; width: 38px; height: 38px; font-size: 1.2rem;">${p.avatar}</div>
-                    <span class="final-player-name" title="${p.name}">${p.name}</span>
+                    <div class="host-avatar" style="background-color: ${safeColor(p.color)}; width: 38px; height: 38px; font-size: 1.2rem;">${p.avatar}</div>
+                    <span class="final-player-name" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</span>
                 </div>
                 <div class="final-score-text">${p.score.toLocaleString()} pts</div>
             `;

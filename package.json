@@ -7,7 +7,7 @@
     "dev": "node server.js",
     "start": "node server.js",
     "build": "echo 'Build complete'",
-    "lint": "node --check server.js gameManager.js"
+    "lint": "node --check server.js gameManager.js quizzes.js"
   },
   "keywords": [],
   "author": "",
