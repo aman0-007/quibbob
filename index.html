@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Quibbob: the live quiz party game</title>
+    <meta name="description" content="A live quiz for the whole room. Host on the big screen, play from any phone. Free, open source, no accounts.">
+    <meta name="theme-color" content="#dceae4">
+    <link rel="canonical" href="https://aman0-007.github.io/quibbob/">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Quibbob">
+    <meta property="og:title" content="Quibbob: the live quiz party game">
+    <meta property="og:description" content="Host on the big screen, play from any phone. Free, open source, no accounts.">
+    <meta property="og:url" content="https://aman0-007.github.io/quibbob/">
+    <meta property="og:image" content="https://aman0-007.github.io/quibbob/preview.png">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="640">
+    <meta property="og:image:alt" content="Three Quibbob characters celebrating on a podium of toy blocks">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="./logo.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="./icon-180.png">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Quibbob","url":"https://aman0-007.github.io/quibbob/","applicationCategory":"GameApplication","operatingSystem":"Any","offers":{"@type":"Offer","price":"0"},"description":"A live quiz party game that runs from a static page."}</script>
+    <script type="module" src="/src/player.js"></script>
+</head>
+<body class="player" data-screen="join">
+    <header class="topbar">
+        <a class="brand" href="./" aria-label="Quibbob home"><img src="./logo.svg" alt="" width="34" height="34"><span>quibbob</span></a>
+        <span id="question-badge" class="chip" hidden></span>
+        <span id="connection-badge" class="chip chip-warn" role="status" hidden></span>
+        <button id="sound-btn" class="icon-btn" type="button" aria-label="Sound"></button>
+    </header>
+    <div id="toast" class="toast" role="alert" hidden></div>
+
+    <main>
+        <section id="screen-join" class="screen join">
+            <div class="pitch">
+                <h1>A quiz for the whole room.</h1>
+                <p>Put the questions on the big screen. Everyone answers from their own phone. No app, no accounts.</p>
+                <a class="btn btn-ghost" href="./host/">Host a game</a>
+                <div id="parade" class="parade" aria-hidden="true"></div>
+            </div>
+
+            <form id="join-form" class="card join-card" novalidate>
+                <h2>Join a game</h2>
+                <div class="join-fields">
+                    <label class="field"><span>Game PIN</span>
+                        <input id="pin-input" class="input input-pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="From the big screen">
+                    </label>
+                    <label class="field"><span>Nickname</span>
+                        <input id="name-input" class="input" maxlength="24" autocomplete="nickname" placeholder="What should we call you?">
+                    </label>
+                </div>
+                <fieldset class="picker">
+                    <legend>Pick your Bob</legend>
+                    <div class="picker-top">
+                        <div id="picked" class="picked"></div>
+                        <div><strong id="picked-name"></strong>
+                            <button id="shuffle-avatar" class="btn btn-ghost btn-sm" type="button"><i data-icon="dice"></i>Surprise me</button></div>
+                    </div>
+                    <div id="avatar-grid" class="avatar-grid"></div>
+                </fieldset>
+                <button id="join-btn" class="btn btn-main btn-lg" type="submit" disabled>Join game</button>
+                <p id="join-status" class="form-status" role="status">Getting ready…</p>
+                <p class="join-host">Running the quiz? <a href="./host/">Host a game</a></p>
+            </form>
+        </section>
+
+        <section id="screen-status" class="screen status" data-mood="calm" hidden>
+            <div id="status-bob" class="status-bob"></div>
+            <div class="status-text" role="status">
+                <h1 id="status-title"></h1>
+                <p id="status-detail"></p>
+            </div>
+            <p id="streak-badge" class="chip chip-streak" hidden><i data-icon="flame"></i><span id="streak-count"></span></p>
+            <p id="status-score" class="status-score"></p>
+            <button id="leave-btn" class="btn btn-ghost btn-sm" type="button">Leave game</button>
+        </section>
+
+        <section id="screen-answer" class="screen answer" hidden>
+            <div class="fuse" aria-hidden="true"><span id="fuse-fill"></span></div>
+            <h1 id="answer-question" class="answer-question"></h1>
+            <div id="answer-buttons" class="slabs"></div>
+        </section>
+
+        <section id="screen-report" class="screen report" hidden>
+            <div class="report-stage">
+                <div id="report-bob" class="report-bob"></div>
+                <div id="report-rank" class="report-rank"></div>
+            </div>
+            <div class="card report-card">
+                <h1 id="report-title"></h1>
+                <p id="report-score" class="report-score"></p>
+                <dl class="report-stats">
+                    <div><dt>Accuracy</dt><dd id="report-accuracy"></dd></div>
+                    <div><dt>Correct</dt><dd id="report-correct"></dd></div>
+                    <div><dt>Best streak</dt><dd id="report-streak"></dd></div>
+                </dl>
+                <h2>Top of the pile</h2>
+                <ol id="report-top" class="report-top"></ol>
+                <p class="hint">Stay here if the host is starting another round.</p>
+                <button id="new-game-btn" class="btn btn-main" type="button">Join a different game</button>
+            </div>
+        </section>
+    </main>
+    <noscript><p class="noscript">Quibbob needs JavaScript to run.</p></noscript>
+</body>
+</html>

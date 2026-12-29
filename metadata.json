@@ -1,6 +1,6 @@
 {
-  "name": "Zazzbo",
-  "description": "Real-time multiplayer trivia game with interactive host screen and player buzzer controls",
+  "name": "Quibbob",
+  "description": "A live quiz party game. Host on the big screen, play from any phone.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

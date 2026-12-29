@@ -1,0 +1,15 @@
+{
+  "name": "Quibbob",
+  "short_name": "Quibbob",
+  "description": "A live quiz party game. Host on the big screen, play from any phone.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#dceae4",
+  "theme_color": "#dceae4",
+  "icons": [
+    { "src": "logo.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

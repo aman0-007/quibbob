@@ -1,20 +1,61 @@
 {
-  "name": "zazzbo",
-  "version": "1.0.0",
-  "description": "",
-  "main": "server.js",
-  "scripts": {
-    "dev": "node server.js",
-    "start": "node server.js",
-    "build": "echo 'Build complete'",
-    "lint": "node --check server.js gameManager.js quizzes.js"
+  "name": "quibbob",
+  "version": "2.0.0",
+  "description": "A live quiz party game that runs from a static page. Host on the big screen, play from any phone, no accounts and no server.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "author": "aman0-007 (https://github.com/aman0-007)",
+  "homepage": "https://aman0-007.github.io/quibbob/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aman0-007/quibbob.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/aman0-007/quibbob/issues"
+  },
+  "keywords": [
+    "quiz",
+    "trivia",
+    "party-game",
+    "multiplayer",
+    "webrtc",
+    "peerjs",
+    "socket.io",
+    "vite",
+    "serverless",
+    "browser-game"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "start": "npm run build && npm run serve",
+    "serve": "node server/index.js",
+    "lint": "eslint .",
+    "test": "node --test tests/unit/*.test.js",
+    "test:e2e": "node tests/e2e/run.js",
+    "images": "node scripts/images.js",
+    "check": "npm run lint && npm test && npm run test:e2e"
+  },
   "dependencies": {
-    "express": "^5.2.1",
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource/bagel-fat-one": "^6.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "peer": "^1.0.2",
+    "peerjs": "^1.5.5",
+    "playwright": "^1.63.0",
     "qrcode": "^1.5.4",
-    "socket.io": "^4.8.3"
+    "socket.io-client": "^4.8.4",
+    "vite": "^8.4.6"
   }
 }

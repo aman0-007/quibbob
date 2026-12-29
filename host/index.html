@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Host a game | Quibbob</title>
+    <meta name="description" content="Open a room, share the PIN and run a live quiz from this screen.">
+    <meta name="theme-color" content="#dceae4">
+    <link rel="canonical" href="https://aman0-007.github.io/quibbob/host/">
+    <meta property="og:title" content="Host a Quibbob game">
+    <meta property="og:description" content="Open a room, share the PIN and run a live quiz from this screen.">
+    <meta property="og:image" content="https://aman0-007.github.io/quibbob/preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="../logo.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="../icon-180.png">
+    <link rel="manifest" href="../manifest.webmanifest">
+    <script type="module" src="/src/host.js"></script>
+</head>
+<body class="host" data-screen="lobby">
+    <header class="topbar">
+        <a class="brand" href="../" aria-label="Quibbob home"><img src="../logo.svg" alt="" width="34" height="34"><span>quibbob</span></a>
+        <span id="progress-badge" class="chip" hidden></span>
+        <span id="quiz-badge" class="chip chip-quiet" hidden></span>
+        <span id="connection-badge" class="chip chip-warn" role="status" hidden></span>
+        <span id="pin-badge" class="chip chip-quiet" hidden></span>
+        <button id="fullscreen-btn" class="icon-btn" type="button" aria-label="Full screen" title="Full screen (F)"><i data-icon="full"></i></button>
+        <button id="sound-btn" class="icon-btn" type="button" aria-label="Sound"></button>
+    </header>
+    <div id="toast" class="toast" role="alert" hidden></div>
+
+    <main>
+        <section id="screen-lobby" class="screen lobby">
+            <h1 class="sr-only">Game lobby</h1>
+            <aside class="card join-panel">
+                <p class="join-url">Go to <strong id="join-url"></strong></p>
+                <p class="pin-label" id="pin-label">and enter the PIN</p>
+                <output id="game-pin" class="game-pin" aria-labelledby="pin-label">······</output>
+                <button id="qr-btn" class="qr-btn" type="button" aria-label="Enlarge QR code" title="Enlarge QR code"><canvas id="qr-canvas" width="400" height="400"></canvas></button>
+                <p id="room-status" class="room-status" role="status" data-status="connecting">Opening the room…</p>
+                <div class="join-links">
+                    <button id="copy-link-btn" class="btn btn-ghost btn-sm" type="button"><i data-icon="copy"></i>Copy link</button>
+                    <a id="player-link" class="btn btn-ghost btn-sm" href="../" target="_blank" rel="noopener"><i data-icon="open"></i>Play here too</a>
+                </div>
+            </aside>
+
+            <div class="lobby-main">
+                <div class="shelf-head">
+                    <h2 id="player-count">Waiting for players</h2>
+                    <button id="add-bot-btn" class="btn btn-ghost" type="button"><i data-icon="plus"></i>Add a bot</button>
+                    <button id="start-btn" class="btn btn-main btn-lg" type="button" disabled>Start game</button>
+                </div>
+                <div class="shelf">
+                    <ul id="player-list" class="shelf-row"></ul>
+                    <p id="shelf-empty" class="shelf-empty">Players appear here as they join. Trying it out alone? Add a few bots and open a player tab.</p>
+                </div>
+
+                <div class="setup">
+                    <fieldset class="packs">
+                        <legend>Quiz</legend>
+                        <div id="pack-list" class="pack-list"></div>
+                        <button id="open-builder-btn" class="btn btn-ghost" type="button"><i data-icon="edit"></i><span id="builder-btn-label">View and edit questions</span></button>
+                    </fieldset>
+                    <fieldset class="settings">
+                        <legend>Rules</legend>
+                        <div class="segments" role="radiogroup" aria-label="Seconds per question">
+                            <label><input type="radio" name="timer" value="10"><span>10 s</span></label>
+                            <label><input type="radio" name="timer" value="20" checked><span>20 s</span></label>
+                            <label><input type="radio" name="timer" value="30"><span>30 s</span></label>
+                            <label><input type="radio" name="timer" value="60"><span>60 s</span></label>
+                        </div>
+                        <label class="switch"><input type="checkbox" data-setting="shuffleQuestions"><span>Shuffle questions</span></label>
+                        <label class="switch"><input type="checkbox" data-setting="shuffleAnswers"><span>Shuffle answers</span></label>
+                        <label class="switch"><input type="checkbox" data-setting="streakBonus"><span>Bonus points for streaks</span></label>
+                        <label class="switch"><input type="checkbox" data-setting="showAnswersOnDevice"><span>Show questions on phones</span></label>
+                    </fieldset>
+                </div>
+            </div>
+        </section>
+
+        <section id="screen-question" class="screen question" hidden>
+            <div class="ask">
+                <h1 id="question-text"></h1>
+                <div id="result-stats" class="result-stats" role="status" hidden></div>
+            </div>
+            <ol id="answer-list" class="trays"></ol>
+            <div class="question-foot">
+                <div id="track" class="track" role="timer" aria-label="Seconds left">
+                    <span id="track-fill" class="track-fill"></span>
+                    <span id="track-ball" class="track-ball"><b id="timer-value">20</b></span>
+                </div>
+                <p class="answer-count"><strong id="answers-in">0</strong> of <span id="answers-total">0</span> answered</p>
+                <button id="skip-btn" class="btn btn-ghost" type="button">End early</button>
+                <button id="next-btn" class="btn btn-main btn-lg" type="button" hidden>See standings</button>
+            </div>
+        </section>
+
+        <section id="screen-scoreboard" class="screen scoreboard" hidden>
+            <h1>Standings</h1>
+            <ol id="standings" class="standings"></ol>
+            <button id="scoreboard-next-btn" class="btn btn-main btn-lg" type="button">Next question</button>
+        </section>
+
+        <section id="screen-podium" class="screen podium" hidden>
+            <h1 id="podium-title" class="podium-title">And the winner is…</h1>
+            <div id="podium-stage" class="podium-stage"></div>
+            <ol id="runner-ups" class="runner-ups"></ol>
+            <div class="podium-actions">
+                <button id="podium-skip-btn" class="btn btn-ghost" type="button">Skip</button>
+                <button id="podium-replay-btn" class="btn btn-ghost" type="button"><i data-icon="replay"></i>Replay</button>
+                <button id="podium-board-btn" class="btn btn-ghost" type="button"><i data-icon="list"></i>All scores</button>
+                <button id="new-game-btn" class="btn btn-ghost" type="button">New room</button>
+                <button id="rematch-btn" class="btn btn-main" type="button">Play again</button>
+            </div>
+        </section>
+    </main>
+
+    <dialog id="qr-dialog" class="dialog qr-dialog" aria-label="Scan to join">
+        <button class="icon-btn dialog-close" type="button" data-close aria-label="Close"><i data-icon="close"></i></button>
+        <canvas id="qr-large" width="720" height="720"></canvas>
+        <p>PIN <strong id="qr-pin"></strong></p>
+    </dialog>
+
+    <dialog id="board-dialog" class="dialog" aria-labelledby="board-title">
+        <header><h2 id="board-title">All scores</h2><button class="icon-btn" type="button" data-close aria-label="Close"><i data-icon="close"></i></button></header>
+        <ol id="full-board" class="standings standings-full"></ol>
+    </dialog>
+
+    <dialog id="confirm-dialog" class="dialog dialog-small" aria-labelledby="confirm-title">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-message"></p>
+        <footer><button class="btn btn-ghost" type="button" data-close>Cancel</button><button id="confirm-ok" class="btn btn-main" type="button"></button></footer>
+    </dialog>
+
+    <dialog id="replaced-dialog" class="dialog dialog-small" aria-labelledby="replaced-title">
+        <h2 id="replaced-title">This game moved</h2>
+        <p id="replaced-message"></p>
+        <footer><button id="replaced-ok" class="btn btn-main" type="button">Open a new room here</button></footer>
+    </dialog>
+
+    <dialog id="builder-dialog" class="dialog builder" aria-labelledby="builder-title">
+        <header><h2 id="builder-title">Quiz builder</h2><button class="icon-btn" type="button" data-close aria-label="Close"><i data-icon="close"></i></button></header>
+        <div class="builder-body">
+            <div class="builder-side">
+                <label class="field"><span>Quiz title</span><input id="quiz-title-input" class="input" maxlength="80" autocomplete="off"></label>
+                <div class="builder-list-head"><h3 id="draft-count"></h3><button id="json-toggle" class="btn btn-ghost btn-sm" type="button" aria-expanded="false" aria-controls="json-panel">Import / export</button></div>
+                <div id="json-panel" class="json-panel" hidden>
+                    <p class="hint">A JSON list. Each question needs <code>text</code>, four <code>answers</code> and <code>correct</code> (0 to 3).</p>
+                    <textarea id="json-text" class="input" rows="6" spellcheck="false" aria-label="Quiz JSON"></textarea>
+                    <div class="row"><button id="json-import" class="btn btn-ghost btn-sm" type="button">Import</button><button id="json-copy" class="btn btn-ghost btn-sm" type="button">Copy</button></div>
+                </div>
+                <ol id="draft-list" class="draft-list"></ol>
+            </div>
+            <form id="question-form" class="question-form" novalidate>
+                <h3 id="form-title">Add a question</h3>
+                <label class="field"><span>Question</span><textarea id="q-text" class="input" rows="2" maxlength="300"></textarea></label>
+                <fieldset class="answer-fields"><legend>Answers. Mark the correct one.</legend><div id="answer-fields"></div></fieldset>
+                <div class="row"><button id="q-save" class="btn btn-ghost" type="submit">Add question</button><button id="q-cancel" class="btn btn-ghost" type="button" hidden>Cancel edit</button></div>
+            </form>
+        </div>
+        <footer><button class="btn btn-ghost" type="button" data-close>Discard changes</button><button id="save-quiz-btn" class="btn btn-main" type="button">Use this quiz</button></footer>
+    </dialog>
+    <noscript><p class="noscript">Quibbob needs JavaScript to run.</p></noscript>
+</body>
+</html>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Quibbob">
+  <g transform="rotate(11 32 58)">
+    <path d="M24.5 13.500C24 5.5 30 2 35 3c6.5 1.2 7.5 9 2.5 12-3 1.8-4.5 3-4.5 6" fill="none" stroke="#f2603c" stroke-width="5.2" stroke-linecap="round"/>
+    <path d="M32 20c9.5 0 14.5 7 17 16.500C52.5 49 51 61 32 61S11.5 49 15 36.500C17.5 27 22.5 20 32 20z" fill="#f2603c"/>
+    <path d="M13.6 45.500C14.2 54.5 18.5 61 32 61s17.8-6.5 18.4-15.500Q32 53 13.6 45.500z" fill="#7a3e6d"/>
+    <circle cx="26" cy="37" r="3" fill="#17302b"/><circle cx="38" cy="37" r="3" fill="#17302b"/>
+    <path d="M28 43q4 3.6 8 0" fill="none" stroke="#17302b" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+</svg>
