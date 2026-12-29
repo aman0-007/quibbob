@@ -38,7 +38,7 @@
 </p>
 
 <p align="center">
-  <a href="https://aman0-007.github.io/quibbob/host/"><img src="static/preview.png" alt="Quibbob: three characters on a podium of coloured blocks" width="100%"></a>
+  <a href="https://aman0-007.github.io/quibbob/host/"><img src="docs/banner.png" alt="Quibbob: three characters on a podium of coloured blocks" width="100%"></a>
 </p>
 
 ## The podium

@@ -23,29 +23,35 @@ const FONTS = `
 @font-face{font-family:Bagel;src:url(${font('@fontsource/bagel-fat-one/files/bagel-fat-one-latin-400-normal.woff2')})}
 @font-face{font-family:Figtree;font-weight:300 900;src:url(${font('@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2')})}`;
 
-const COLORS = [['#f2603c', '#17302b'], ['#f5b52e', '#17302b'], ['#187678', '#fff'], ['#7a3e6d', '#fff']];
-const tower = (avatar, blocks, tilt) => `<div class="tower"><div class="bob" style="transform:rotate(${tilt}deg)">${avatarSvg(avatar)}</div>${blocks.map(i =>
-    `<div class="block" style="background:${COLORS[i][0]};color:${COLORS[i][1]}">${BLOCKS[i].svg}</div>`).join('')}</div>`;
+// The preview is one frame of the game: four answers as a staircase of blocks, each with a Bob on top.
+const STEPS = [
+    { bob: 'teapot', bg: '#187678', ink: '#fbfdf9', shape: 2, top: 508, size: 196, tilt: -9 },
+    { bob: 'jelly', bg: '#7a3e6d', ink: '#fbfdf9', shape: 3, top: 440, size: 206, tilt: 7 },
+    { bob: 'cactina', bg: '#f2603c', ink: '#17302b', shape: 0, top: 352, size: 232, tilt: -8 },
+    { bob: 'puffer', bg: '#f5b52e', ink: '#17302b', shape: 1, top: 262, size: 262, tilt: 6 }
+];
+const steps = STEPS.map((step, i) => `
+<div class="step" style="left:${i * 320}px;top:${step.top}px;background:${step.bg};color:${step.ink}"><b>${['4th', '3rd', '2nd', '1st'][i]}</b>${i > 1 ? BLOCKS[step.shape].svg : ''}</div>
+<div class="bob" style="left:${i * 320 + 160 - step.size / 2}px;top:${step.top - step.size + 6}px;width:${step.size}px;height:${step.size}px;transform:rotate(${step.tilt}deg)">${avatarSvg(step.bob)}</div>`).join('');
 
-const scatter = Array.from({ length: 30 }, (_, i) => {
-    const x = 545 + ((i * 197) % 715);
-    const y = 24 + ((i * 131) % 300);
-    return `<i style="left:${x}px;top:${y}px;color:${['#f2603c', '#f5b52e', '#3fb0ae', '#c77bb4', '#fbfdf9'][i % 5]};transform:rotate(${i * 47}deg) scale(${0.6 + (i % 4) * 0.2})">${BLOCKS[i % 4].svg}</i>`;
+const noise = n => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); }; // repeatable scatter
+const confetti = Array.from({ length: 44 }, (_, i) => {
+    const col = i % 11;
+    const row = Math.floor(i / 11);
+    const x = 712 + col * 51 + noise(i + 1) * 30;
+    const y = 10 + row * 58 + noise(i + 90) * 34;
+    if (y > 120 && x < 960) return '';
+    return `<i style="left:${x}px;top:${y}px;color:${['#f2603c', '#f5b52e', '#187678', '#7a3e6d'][Math.floor(noise(i + 40) * 4)]};transform:rotate(${noise(i + 7) * 360}deg) scale(${0.6 + noise(i + 3) * 0.6})">${BLOCKS[Math.floor(noise(i + 60) * 4)].svg}</i>`;
 }).join('');
 
 const preview = `<style>${FONTS}
-*{box-sizing:border-box}body{margin:0;width:1280px;height:640px;overflow:hidden;position:relative;background:#0f2521;color:#fbfdf9;font-family:Figtree}
-.rays{position:absolute;left:880px;top:330px;width:2400px;height:2400px;margin:-1200px;background:repeating-conic-gradient(rgb(245 181 46/.16) 0 9deg,transparent 9deg 24deg);mask-image:radial-gradient(closest-side,#000 8%,transparent 60%)}
-.floor{position:absolute;left:-200px;right:-200px;top:562px;height:300px;background:#1b3a33;border-radius:50% 50% 0 0/30px 30px 0 0}
-.copy{position:absolute;left:72px;top:150px;width:500px}.mark{display:flex;align-items:center;gap:14px;font:400 104px/1 Bagel}
-.mark svg{width:104px;height:104px;flex:none}p{font-size:35px;font-weight:650;line-height:1.25;margin:26px 0 0}
-.stage{position:absolute;right:64px;bottom:58px;display:flex;align-items:flex-end;gap:22px}.tower{width:190px;display:flex;flex-direction:column;align-items:center}
-.bob{width:172px;height:172px;margin-bottom:-6px;z-index:1;transform-origin:50% 92%}.bob svg{width:100%;height:100%;overflow:visible}
-.block{width:100%;height:62px;border-radius:11px;display:grid;place-items:center;box-shadow:inset 0 -11px 0 rgb(15 37 33/.2),inset 0 4px 0 rgb(255 255 255/.22)}
-.block svg{height:34px;opacity:.6}i{position:absolute;width:24px}</style>
-<div class="rays"></div><div class="floor"></div>${scatter}
-<div class="copy"><div class="mark">${logo}<span>quibbob</span></div><p>The live quiz party game.<br>One big screen, every phone in the room.</p></div>
-<div class="stage">${tower('jelly', [1, 2, 3], -5)}${tower('puffer', [0, 3, 2, 1], 5)}${tower('teapot', [2, 0], -4)}</div>`;
+*{box-sizing:border-box}body{margin:0;width:1280px;height:640px;overflow:hidden;position:relative;background:#dceae4;color:#17302b;font-family:Figtree}
+.copy{position:absolute;left:56px;top:44px}.mark{display:flex;align-items:center;gap:12px;font:400 138px/1 Bagel;letter-spacing:-.01em}
+.mark svg{width:128px;height:128px;flex:none}p{font-size:37px;font-weight:700;line-height:1.2;margin:14px 0 0 8px}
+.step{position:absolute;width:321px;height:640px;border-radius:26px 26px 0 0;box-shadow:inset 0 9px 0 rgb(255 255 255/.2);padding-top:30px;text-align:center}
+.step b{display:block;font:400 76px/1 Bagel}.step svg{height:96px;margin-top:34px;opacity:.28}.bob{position:absolute;transform-origin:50% 94%}.bob svg{width:100%;height:100%;overflow:visible}
+i{position:absolute;width:26px}</style>
+${confetti}<div class="copy"><div class="mark">${logo}<span>quibbob</span></div><p>The live quiz party game</p></div>${steps}`;
 
 async function render(html, width, height, file, options = {}) {
     const page = await browser.newPage({ viewport: { width, height } });
