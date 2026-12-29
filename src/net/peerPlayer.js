@@ -6,7 +6,8 @@ import { Emitter } from './emitter.js';
 import { DEAD_MS, PING_MS, loadPeer, parseFrame, peerIdFor, peerOptions, tabChannelFor } from './peerConfig.js';
 
 const TAB_TIMEOUT_MS = 300;
-const DIAL_TIMEOUT_MS = 15000;
+// A WebRTC handshake can stall, so a slow first attempt is dropped and tried again.
+const DIAL_TIMEOUTS_MS = [8000, 15000];
 const GIVE_UP_MS = 90000;
 
 const ERRORS = {
@@ -87,7 +88,17 @@ export class PeerPlayerTransport extends Emitter {
     }
 
     async #dial(pin) {
-        return (await this.#dialTab(pin)) ?? this.#dialPeer(pin);
+        const tab = await this.#dialTab(pin);
+        if (tab) return tab;
+        const last = DIAL_TIMEOUTS_MS.length - 1;
+        for (const timeout of DIAL_TIMEOUTS_MS.slice(0, last)) {
+            try {
+                return await this.#dialPeer(pin, timeout);
+            } catch (err) {
+                if (err.message !== 'timeout') throw err;
+            }
+        }
+        return this.#dialPeer(pin, DIAL_TIMEOUTS_MS[last]);
     }
 
     #dialTab(pin) {
@@ -122,7 +133,7 @@ export class PeerPlayerTransport extends Emitter {
         });
     }
 
-    async #dialPeer(pin) {
+    async #dialPeer(pin, timeout) {
         const Peer = await loadPeer();
         this.#peer?.destroy();
         const peer = new Peer(peerOptions());
@@ -130,7 +141,7 @@ export class PeerPlayerTransport extends Emitter {
         return new Promise((resolve, reject) => {
             let link = null;
             let heartbeat = null;
-            const timer = setTimeout(() => fail('timeout'), DIAL_TIMEOUT_MS);
+            const timer = setTimeout(() => fail('timeout'), timeout);
             const fail = reason => {
                 clearTimeout(timer);
                 clearInterval(heartbeat);

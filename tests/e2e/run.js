@@ -41,10 +41,21 @@ async function playGame({ mode, browser, url }) {
     // In tab mode the shared broker is unreachable by design, so its status is not checked.
     if (mode !== 'tabs') await host.waitForSelector('#room-status[data-status="open"]');
 
-    const join = async name => {
+    const join = async (name, { stall = false } = {}) => {
         const context = mode === 'tabs' ? desktop : await browser.newContext(PHONE);
         const page = watch(await context.newPage(), name);
         if (mode === 'tabs') await page.setViewportSize(PHONE.viewport);
+        // Freeze the first WebRTC handshake: the player should get in on the next attempt.
+        if (stall) await page.addInitScript(() => {
+            const { createOffer } = RTCPeerConnection.prototype;
+            let first = true;
+            RTCPeerConnection.prototype.createOffer = function (...options) {
+                if (!first || sessionStorage.stalled) return createOffer.apply(this, options);
+                first = false;
+                sessionStorage.stalled = '1';
+                return new Promise(() => {});
+            };
+        });
         await page.goto(`${url}?pin=${pin}`);
         await page.fill('#name-input', name);
         await page.click('#join-btn:not([disabled])');
@@ -52,7 +63,7 @@ async function playGame({ mode, browser, url }) {
         return page;
     };
     const ana = await join('Ana');
-    const bo = await join('<b>Bo</b>');
+    const bo = await join('<b>Bo</b>', { stall: mode === 'webrtc' });
     await host.click('#add-bot-btn');
     await host.waitForFunction(() => document.querySelectorAll('#player-list li').length === 3);
     assert.equal(await host.locator('#player-list b').count(), 0, 'names are shown as text');
